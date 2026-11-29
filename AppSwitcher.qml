@@ -30,9 +30,15 @@ PanelWindow {
         (switcherWindow.service.open && containerHoverHandler.hovered)
         ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     mask: Region {
-        Region { item: systemActionDialog }
-        Region { item: container }
-        Region { item: appContextMenu }
+        Region { item: switcherWindow.pendingSystemAction.length > 0 ? systemActionDialog : null }
+        // Keep the bar interactive while the switcher is open. Once it closes,
+        // drop it from the layer's input region so pointer events reach the
+        // newly focused application behind the closing surface.
+        Region { item: switcherWindow.service.open ? container : null }
+        // Include the launcher directly in case layout rounding leaves part
+        // of its target just outside the bar background's bounds.
+        Region { item: switcherWindow.launcherInputTarget }
+        Region { item: switcherWindow.contextMenuWindow !== null ? appContextMenu : null }
     }
 
     color: "transparent"
@@ -45,6 +51,7 @@ PanelWindow {
     property string pendingIconLaunchAppId: ""
     property int pendingIconLaunchAttempts: 0
     property bool focusedIconScrollPending: true
+    property int focusedIconScrollAttempts: 0
     readonly property bool hasFocusedApp: !!focusedTiledAppWindow()
     property var contextMenuWindow: null
     property real contextMenuX: 0
@@ -52,6 +59,11 @@ PanelWindow {
     property bool controlsPointerFollowPending: false
     property string pendingSystemAction: ""
     property string raisedCardBeforeSystemAction: ""
+    readonly property var launcherInputTarget: {
+        var strip = service.showSwitcherSystemControls
+            ? fullAppsStripLoader.item : compactAppsStripLoader.item
+        return strip ? strip.appMenuButtonRef : null
+    }
 
     function requestSystemAction(action) {
         if (!pendingSystemAction.length) {
@@ -324,6 +336,10 @@ PanelWindow {
             if (!containerHoverHandler.hovered)
                 switcherLeaveTimer.restart()
         }
+        function onShowSwitcherSystemControlsChanged() {
+            switcherWindow.focusedIconScrollPending = true
+            switcherWindow.focusedIconScrollAttempts = 0
+        }
     }
 
     property var inactivePinnedApps: {
@@ -445,23 +461,43 @@ PanelWindow {
     function scrollToFocusedIcon(iconItem) {
         if (!focusedIconScrollPending) return
         Qt.callLater(function() {
-            if (!switcherWindow.visible || !iconItem) return
+            if (!switcherWindow.visible || !iconItem || !switcherWindow.focusedIconScrollPending) return
             var strip = switcherWindow.service.showSwitcherSystemControls
                 ? fullAppsStripLoader.item : compactAppsStripLoader.item
-            if (!strip || !strip.flickableRef) return
+            if (!strip || !strip.flickableRef || iconItem.width <= 0 || strip.flickableRef.width <= 0) {
+                if (switcherWindow.focusedIconScrollAttempts++ < 8)
+                    switcherWindow.scrollToFocusedIcon(iconItem)
+                return
+            }
             var flickable = strip.flickableRef
-            var iconPosition = iconItem.mapToItem(flickable.contentItem, 0, 0)
+            if (flickable.contentWidth <= 0) {
+                if (switcherWindow.focusedIconScrollAttempts++ < 8)
+                    switcherWindow.scrollToFocusedIcon(iconItem)
+                return
+            }
+            // Measure in viewport coordinates, then adjust the current content
+            // offset by only the amount the icon crosses the safe visible edge.
+            var iconPosition = iconItem.mapToItem(flickable, 0, 0)
             var nextX = flickable.contentX
-            if (iconPosition.x < flickable.contentX)
-                nextX = iconPosition.x
-            else if (iconPosition.x + iconItem.width > flickable.contentX + flickable.width)
-                nextX = iconPosition.x + iconItem.width - flickable.width
+            var edgeInset = 34 // Keep the selected icon outside the overflow fade.
+            var iconContentRight = flickable.contentX + iconPosition.x + iconItem.width
+            var hasFollowingContent = iconContentRight < flickable.contentWidth - 8
+            if (hasFollowingContent) {
+                var peekWidth = 16
+                var focusRightTarget = flickable.width - peekWidth - 6
+                nextX += iconPosition.x + iconItem.width - focusRightTarget
+            } else if (iconPosition.x < edgeInset) {
+                nextX -= edgeInset - iconPosition.x
+            } else if (iconPosition.x + iconItem.width > flickable.width - edgeInset) {
+                nextX += iconPosition.x + iconItem.width - (flickable.width - edgeInset)
+            }
 
             flickable.contentX = Math.max(0, Math.min(
                 flickable.contentWidth - flickable.width,
                 nextX
             ))
             switcherWindow.focusedIconScrollPending = false
+            switcherWindow.focusedIconScrollAttempts = 0
         })
     }
 
@@ -563,6 +599,7 @@ PanelWindow {
                 id: mainAppsStrip
                 property var stripContainerRef: appsStripContainer
                 property var flickableRef: appsFlickable
+                property var appMenuButtonRef: appMenuMouse
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.preferredWidth: switcherWindow.service.showSwitcherSystemControls ? -1 : 360
@@ -627,8 +664,14 @@ PanelWindow {
 
                     MouseArea {
                         id: appMenuMouse
-                        anchors.fill: parent
+                        width: 44
+                        height: 44
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.top: parent.top
+                        anchors.topMargin: -5
+                        z: 2
                         hoverEnabled: true
+                        preventStealing: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: switcherWindow.service.openAppMenu()
                     }
@@ -670,6 +713,7 @@ PanelWindow {
 
                 ScrollBar.horizontal: ScrollBar {
                     policy: ScrollBar.AsNeeded
+                    interactive: false
                 }
 
                 Row {
@@ -861,6 +905,7 @@ PanelWindow {
                                         Rectangle {
                                             id: appCard
                                             readonly property var appWindowData: modelData
+                                            property bool appWindowFocused: !!modelData.focused
                                             width: 32
                                             height: 32
                                             radius: 9
@@ -886,7 +931,18 @@ PanelWindow {
                                             }
 
                                             Component.onCompleted: {
-                                                if (modelData.focused) switcherWindow.scrollToFocusedIcon(appCard)
+                                                if (appWindowFocused) {
+                                                    switcherWindow.focusedIconScrollPending = true
+                                                    switcherWindow.focusedIconScrollAttempts = 0
+                                                    switcherWindow.scrollToFocusedIcon(appCard)
+                                                }
+                                            }
+
+                                            onAppWindowFocusedChanged: {
+                                                if (!appWindowFocused) return
+                                                switcherWindow.focusedIconScrollPending = true
+                                                switcherWindow.focusedIconScrollAttempts = 0
+                                                switcherWindow.scrollToFocusedIcon(appCard)
                                             }
 
                                             // App Icon Image
@@ -936,6 +992,9 @@ PanelWindow {
                                             TapHandler {
                                                 acceptedButtons: Qt.LeftButton
                                                 onTapped: {
+                                                    switcherWindow.focusedIconScrollPending = true
+                                                    switcherWindow.focusedIconScrollAttempts = 0
+                                                    switcherWindow.scrollToFocusedIcon(appCard)
                                                     switcherWindow.pendingIconFocusWindowId = String(modelData.id || "")
                                                     switcherWindow.pendingIconLaunchAppId = ""
                                                     switcherWindow.service.focusWindow(modelData, true)

@@ -414,6 +414,7 @@ PanelWindow {
                         anchors.right: parent.right
                         height: 14
                         z: 2
+                        enabled: false
                         visible: resultList.contentY > 1
                         gradient: Gradient {
                             GradientStop { position: 0; color: "#ee111722" }
@@ -427,6 +428,7 @@ PanelWindow {
                         anchors.right: parent.right
                         height: 14
                         z: 2
+                        enabled: false
                         visible: resultList.contentY + resultList.height < resultList.contentHeight - 1
                         gradient: Gradient {
                             GradientStop { position: 0; color: "#00111722" }

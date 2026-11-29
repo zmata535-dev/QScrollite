@@ -32,8 +32,13 @@ PanelWindow {
     property real overlayOpacity: 1
     property var now: new Date()
 
-    readonly property real cardWidth: Math.min(introWindow.width - 32, 610)
-    readonly property real cardHeight: 132
+    readonly property real headerHeight: Math.max(topClockGroup.implicitHeight, 22)
+    readonly property real headerDividerY: 7 + headerHeight + 5
+    readonly property real stripY: headerDividerY + 1 + 5
+    readonly property real bottomDividerY: stripY + 54 + 5
+    readonly property real bottomRowY: bottomDividerY + 1 + 5
+    readonly property real cardWidth: Math.min(introWindow.width - 32, 550)
+    readonly property real cardHeight: bottomRowY + 24 + 7
     readonly property real cardX: (introWindow.width - cardWidth) / 2
     readonly property real cardY: introWindow.height - cardHeight
 
@@ -123,7 +128,7 @@ PanelWindow {
                 anchors.right: parent.right
                 anchors.leftMargin: 9
                 anchors.rightMargin: 9
-                y: 38
+                y: introWindow.headerDividerY
                 height: 1
                 color: "#222e42"
                 opacity: Math.max(0, (introWindow.morphProgress - 0.55) / 0.45)
@@ -134,7 +139,7 @@ PanelWindow {
                 anchors.right: parent.right
                 anchors.leftMargin: 9
                 anchors.rightMargin: 9
-                y: 98
+                y: introWindow.bottomDividerY
                 height: 1
                 color: "#222e42"
                 opacity: Math.max(0, (introWindow.morphProgress - 0.55) / 0.45)
@@ -163,22 +168,22 @@ PanelWindow {
                     font.pixelSize: 17
                 }
                 Text {
-                    text: Qt.formatDate(introWindow.now, "ddd dd MMM")
+                    text: Qt.formatDate(introWindow.now, "dddd, dd MMM yy")
                     color: "#8092ab"
                     font.family: "JetBrainsMono Nerd Font Mono"
                     font.weight: Font.Light
-                    font.pixelSize: 8
+                    font.pixelSize: 10
                 }
             }
         }
 
         // 3b. Right icons of top row (Fake top bar right -> AppSwitcher top-right)
-        Row {
+        RowLayout {
             id: topRightGroup
             readonly property real startX: introWindow.topBarRightX - implicitWidth - 10
             readonly property real startY: introWindow.topBarY + (introWindow.topBarHeight - implicitHeight) / 2
             readonly property real endX: introWindow.cardX + introWindow.cardWidth - implicitWidth - 10
-            readonly property real endY: introWindow.cardY + 10
+            readonly property real endY: introWindow.cardY + 7 + (introWindow.headerHeight - implicitHeight) / 2
             x: introWindow.lerp(startX, endX, introWindow.morphProgress)
             y: introWindow.lerp(startY, endY, introWindow.morphProgress)
             spacing: 4
@@ -199,7 +204,7 @@ PanelWindow {
             }
 
             Repeater {
-                model: ["?", "󰅍", "󰕾", "󰛨", "󰂯", "󰖩", "󰂚", "⌄"]
+                model: ["?", "󰅍", "▱", "▭", "▰", "⛶", "󰕾", "󰛨", "󰂯", "󰖩", "󰂚", "⌄"]
                 delegate: Rectangle {
                     required property string modelData
                     width: 22; height: 22; radius: 6
@@ -225,12 +230,12 @@ PanelWindow {
             readonly property real startX: (introWindow.width - startW) / 2
             readonly property real startY: introWindow.height - 68
             readonly property real endX: introWindow.cardX + 9
-            readonly property real endY: introWindow.cardY + 42
+            readonly property real endY: introWindow.cardY + introWindow.stripY
 
             x: introWindow.lerp(startX, endX, introWindow.morphProgress)
             y: introWindow.lerp(startY, endY, introWindow.morphProgress)
             width: introWindow.lerp(startW, endW, introWindow.morphProgress)
-            height: 52
+            height: 54
             radius: 8
             color: "#070b12"
             clip: true
@@ -354,18 +359,20 @@ PanelWindow {
         }
 
         // 5. BOTTOM PART (Left part of fake top bar -> Bottom row of AppSwitcher)
-        Row {
+        RowLayout {
             id: bottomRowGroup
             readonly property real startX: introWindow.topBarLeftX + 10
             readonly property real startY: introWindow.topBarY + (introWindow.topBarHeight - implicitHeight) / 2
             readonly property real endX: introWindow.cardX + 10
-            readonly property real endY: introWindow.cardY + 102
+            readonly property real endY: introWindow.cardY + introWindow.bottomRowY
             x: introWindow.lerp(startX, endX, introWindow.morphProgress)
             y: introWindow.lerp(startY, endY, introWindow.morphProgress)
+            width: introWindow.cardWidth - 18
+            height: 24
             spacing: 7
 
             Text {
-                anchors.verticalCenter: parent.verticalCenter
+                Layout.alignment: Qt.AlignVCenter
                 text: "Workspace"
                 color: "#8092ab"
                 font.family: "JetBrainsMono Nerd Font Mono"
@@ -374,10 +381,12 @@ PanelWindow {
             }
 
             Repeater {
-                model: ["+", "↻", "⟳", "󰒓", "󰍃", "󰜉", "⏻"]
+                model: ["+", "↻", "⟳"]
                 delegate: Rectangle {
                     required property string modelData
-                    width: 22; height: 22; radius: 6
+                    Layout.preferredWidth: 24
+                    Layout.preferredHeight: 24
+                    radius: 6
                     color: "#161d2a"
                     border.color: "#2b364a"
                     border.width: 1
@@ -387,6 +396,28 @@ PanelWindow {
                         color: "#8092ab"
                         font.family: "JetBrainsMono Nerd Font Mono"
                         font.pixelSize: 12
+                    }
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Repeater {
+                model: ["󰻠", "󰒓", "󰋩", "Session", "⇥", "↻", "⏻"]
+                delegate: Rectangle {
+                    required property string modelData
+                    Layout.preferredWidth: modelData === "Session" ? 42 : 24
+                    Layout.preferredHeight: 24
+                    radius: 6
+                    color: "#161d2a"
+                    border.color: "#2b364a"
+                    border.width: 1
+                    Text {
+                        anchors.centerIn: parent
+                        text: modelData
+                        color: "#8092ab"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.pixelSize: modelData === "Session" ? 8 : 12
                     }
                 }
             }
