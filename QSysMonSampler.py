@@ -18,8 +18,16 @@ def read_cpu():
             values = [int(value) for value in fields[1:]]
             if len(values) < 5:
                 continue
+            cpu_index = int(fields[0][3:])
+            core_id = cpu_index
+            try:
+                with open(f"/sys/devices/system/cpu/cpu{cpu_index}/topology/core_id", encoding="ascii") as core_stream:
+                    core_id = int(core_stream.read().strip())
+            except (OSError, ValueError):
+                pass
             result.append({
                 "name": fields[0].upper(),
+                "coreId": core_id,
                 "total": sum(values),
                 "idle": values[3] + values[4],
             })
@@ -31,32 +39,49 @@ def read_memory():
     with open("/proc/meminfo", encoding="ascii") as stream:
         for line in stream:
             key, _, value = line.partition(":")
-            if key in ("MemTotal", "MemAvailable"):
+            if key in ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree"):
                 values[key] = int(value.split()[0])
     total = values.get("MemTotal", 0)
     available = values.get("MemAvailable", total)
-    return {"totalKiB": total, "usedKiB": max(0, total - available)}
+    swap_total = values.get("SwapTotal", 0)
+    swap_free = values.get("SwapFree", swap_total)
+    return {
+        "totalKiB": total,
+        "usedKiB": max(0, total - available),
+        "swapTotalKiB": swap_total,
+        "swapUsedKiB": max(0, swap_total - swap_free),
+    }
 
 
 def read_processes():
     processes = {}
     apps = {}
+    uid_names = {}
     result = subprocess.run(
-        ["ps", "-eo", "pid=,comm=,rss=", "--sort=-rss"],
+        ["ps", "-eo", "pid=,uid=,comm=,rss=", "--sort=-rss"],
         capture_output=True,
         text=True,
         check=False,
     )
     for line in result.stdout.splitlines():
-        match = re.match(r"\s*(\d+)\s+(.+?)\s+(\d+)\s*$", line)
+        match = re.match(r"\s*(\d+)\s+(\d+)\s+(.+?)\s+(\d+)\s*$", line)
         if match:
-            pid, name = int(match.group(1)), match.group(2)
+            pid, uid, name = int(match.group(1)), int(match.group(2)), match.group(3)
             processes[pid] = name
-            app = apps.setdefault(name, {"name": name, "rssKiB": 0, "processCount": 0})
-            app["rssKiB"] += int(match.group(3))
+            uid_names.setdefault(uid, set()).add(name)
+            app = apps.setdefault(name, {"name": name, "rssKiB": 0,
+                                         "processCount": 0, "cpuTicks": 0})
+            app["rssKiB"] += int(match.group(4))
             app["processCount"] += 1
+            try:
+                with open(f"/proc/{pid}/stat", encoding="ascii") as stream:
+                    stat = stream.read()
+                fields = stat[stat.rfind(")") + 2:].split()
+                app["cpuTicks"] += int(fields[11]) + int(fields[12])
+            except (OSError, ValueError, IndexError):
+                pass
     memory = sorted(apps.values(), key=lambda app: app["rssKiB"], reverse=True)
-    return processes, memory[:16]
+    return processes, memory, uid_names
 
 
 def read_temperatures():
@@ -161,46 +186,85 @@ def read_root_filesystem():
     usage = shutil.disk_usage("/")
     total_kib = usage.total // 1024
     used_kib = (usage.total - usage.free) // 1024
-    return {"totalKiB": total_kib, "usedKiB": used_kib,
+    return {"totalKiB": total_kib, "usedKiB": used_kib, "freeKiB": usage.free // 1024,
             "percent": (used_kib * 100 / total_kib) if total_kib else 0}
 
 
-def read_network(process_names):
+def read_network(process_names, uid_names):
     result = subprocess.run(
-        ["ss", "-tinpH"], capture_output=True, text=True, check=False
+        ["ss", "-tinpeH"], capture_output=True, text=True, check=False
     )
-    per_pid = {}
+    per_owner = {}
     owners = []
+    fallback_name = None
+    fallback_uid = None
+    socket_id = None
     for line in result.stdout.splitlines():
         # ss prints one unindented line per socket, followed by indented TCP
-        # diagnostics. Clear ownership at each new socket so counters from a
-        # socket without visible process metadata cannot be assigned to the
-        # previous socket's process.
+        # diagnostics. Resolve visible PIDs first, then fall back to a unique
+        # process name for the socket UID when permissions hide its PID.
         if line and not line[0].isspace():
             owners = [int(pid) for pid in re.findall(r"pid=(\d+)", line)]
+            uid_match = re.search(r"\buid:(\d+)", line)
+            fallback_uid = uid_match.group(1) if uid_match else None
+            uid_candidates = uid_names.get(int(fallback_uid), set()) if fallback_uid else set()
+            fallback_name = next(iter(uid_candidates)) if len(uid_candidates) == 1 else None
+            inode_match = re.search(r"\bino:(\d+)", line)
+            socket_id = inode_match.group(1) if inode_match else None
+
         received = re.search(r"bytes_received:(\d+)", line)
         sent = re.search(r"bytes_sent:(\d+)", line)
-        if received and sent:
+        if not (received and sent):
+            continue
+
+        if owners:
             for pid in owners:
-                stats = per_pid.setdefault(pid, {"rxBytes": 0, "txBytes": 0, "connections": 0})
+                key = f"pid:{pid}"
+                stats = per_owner.setdefault(key, {
+                    "name": process_names.get(pid, f"pid {pid}"),
+                    "rxBytes": 0, "txBytes": 0, "connections": 0,
+                })
                 stats["rxBytes"] += int(received.group(1))
                 stats["txBytes"] += int(sent.group(1))
                 stats["connections"] += 1
-            owners = []
-    return [
-        {
-            "pid": pid,
-            "name": process_names.get(pid, f"pid {pid}"),
-            **stats,
-        }
-        for pid, stats in per_pid.items()
-    ]
+        elif fallback_name:
+            key = f"uid:{fallback_uid}:ino:{socket_id or 'unknown'}"
+            stats = per_owner.setdefault(key, {
+                "name": fallback_name,
+                "rxBytes": 0, "txBytes": 0, "connections": 0,
+            })
+            stats["rxBytes"] += int(received.group(1))
+            stats["txBytes"] += int(sent.group(1))
+            stats["connections"] += 1
+
+    return [{"pid": owner_key, **stats} for owner_key, stats in per_owner.items()]
+
+
+def read_network_interfaces():
+    result = []
+    try:
+        interfaces = os.listdir("/sys/class/net")
+    except OSError:
+        interfaces = []
+    for name in interfaces:
+        if name == "lo":
+            continue
+        base = f"/sys/class/net/{name}/statistics"
+        try:
+            with open(os.path.join(base, "rx_bytes"), encoding="ascii") as stream:
+                received = int(stream.read().strip())
+            with open(os.path.join(base, "tx_bytes"), encoding="ascii") as stream:
+                sent = int(stream.read().strip())
+        except (OSError, ValueError):
+            continue
+        result.append({"name": name, "rxBytes": received, "txBytes": sent})
+    return result
 
 
 def main():
-    process_names, processes = read_processes()
+    process_names, processes, uid_names = read_processes()
     try:
-        network = read_network(process_names)
+        network = read_network(process_names, uid_names)
     except OSError:
         network = []
     print(json.dumps({
@@ -210,6 +274,7 @@ def main():
         "disks": read_disks(),
         "filesystem": read_root_filesystem(),
         "network": network,
+        "networkInterfaces": read_network_interfaces(),
         "temperatures": read_temperatures(),
         "wifi": read_wifi(),
     }))

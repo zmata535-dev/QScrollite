@@ -10,6 +10,7 @@ PanelWindow {
     id: root
 
     required property var service
+    readonly property color accentColor: "#abc7ff"
 
     screen: Quickshell.screens[0]
     visible: service.qSysMonOpen
@@ -135,12 +136,22 @@ PanelWindow {
     property real previousWifiTx: -1
     property var cpuCoreUsage: []
     property var previousCpuStats: ({})
+    property var topCpuApps: []
+    property var previousAppCpuStats: ({})
     property var memoryProcesses: []
     property real memoryTotalKiB: 1
+    property real memorySwapTotalKiB: 0
+    property real memorySwapUsedKiB: 0
     property var diskStats: []
     property var previousDiskStats: ({})
+    property real diskFreeKiB: 0
     property var networkApps: []
     property var previousNetworkStats: ({})
+    property var networkRxHistory: []
+    property var networkTxHistory: []
+    property real networkRxTotalBytes: 0
+    property real networkTxTotalBytes: 0
+    property var previousInterfaceStats: ({})
     property real previousSampleTime: 0
 
     function close() {
@@ -167,6 +178,14 @@ PanelWindow {
         var value = Number(kib)
         if (value >= 1048576) return (value / 1048576).toFixed(1) + " GiB"
         return (value / 1024).toFixed(0) + " MiB"
+    }
+
+    function cpuCoreTemperature(coreId) {
+        var target = "CPU Core " + coreId
+        for (var i = 0; i < temperatures.length; i++) {
+            if (temperatures[i].name === target) return temperatures[i].value
+        }
+        return "— °C"
     }
 
     function friendlyTemperatureName(sensor, label) {
@@ -205,11 +224,19 @@ PanelWindow {
     }
 
     function drawWifiGraph(canvas) {
+        drawRateGraph(canvas, root.wifiRxHistory, root.wifiTxHistory)
+    }
+
+    function drawNetworkGraph(canvas) {
+        drawRateGraph(canvas, root.networkRxHistory, root.networkTxHistory)
+    }
+
+    function drawRateGraph(canvas, receiveHistory, sendHistory) {
         var ctx = canvas.getContext("2d")
         ctx.clearRect(0, 0, canvas.width, canvas.height)
         var maxRate = 1
-        for (var i = 0; i < root.wifiRxHistory.length; i++)
-            maxRate = Math.max(maxRate, root.wifiRxHistory[i], root.wifiTxHistory[i] || 0)
+        for (var i = 0; i < receiveHistory.length; i++)
+            maxRate = Math.max(maxRate, receiveHistory[i], sendHistory[i] || 0)
         function drawSeries(samples, color) {
             if (samples.length < 2) return
             ctx.beginPath()
@@ -223,13 +250,21 @@ PanelWindow {
             }
             ctx.stroke()
         }
-        drawSeries(root.wifiRxHistory, "#8db8ff")
-        drawSeries(root.wifiTxHistory, "#70d4c4")
+        drawSeries(receiveHistory, root.accentColor)
+        drawSeries(sendHistory, "#70d4c4")
     }
 
     function formatRate(kibPerSecond) {
         if (kibPerSecond >= 1024) return (kibPerSecond / 1024).toFixed(1) + " MiB/s"
         return kibPerSecond.toFixed(0) + " KiB/s"
+    }
+
+    function formatDataSize(bytes) {
+        var value = Math.max(0, Number(bytes) || 0)
+        if (value >= 1073741824) return (value / 1073741824).toFixed(2) + " GiB"
+        if (value >= 1048576) return (value / 1048576).toFixed(1) + " MiB"
+        if (value >= 1024) return (value / 1024).toFixed(0) + " KiB"
+        return value.toFixed(0) + " B"
     }
 
     Timer {
@@ -331,7 +366,7 @@ PanelWindow {
 
     Process {
         id: detailProcess
-        command: ["/usr/bin/python3", Qt.resolvedUrl("QSysMonSampler.py").toLocalFile()]
+        command: ["/usr/bin/python3", String(Qt.resolvedUrl("QSysMonSampler.py")).replace("file://", "")]
         running: false
         stdout: StdioCollector { id: detailOutput }
         onExited: function(exitCode) {
@@ -348,6 +383,7 @@ PanelWindow {
             root.previousSampleTime = now
             var nextCpuStats = ({})
             var nextCores = []
+            var systemTickDelta = 0
             for (var i = 0; i < data.cpu.length; i++) {
                 var core = data.cpu[i]
                 var oldCore = root.previousCpuStats[core.name]
@@ -355,16 +391,41 @@ PanelWindow {
                 if (oldCore && core.total > oldCore.total) {
                     var deltaTotal = core.total - oldCore.total
                     var deltaIdle = core.idle - oldCore.idle
+                    systemTickDelta += deltaTotal
                     corePercent = Math.max(0, Math.min(100, (1 - deltaIdle / deltaTotal) * 100))
                 }
-                nextCores.push({ name: core.name, percent: corePercent })
-                nextCpuStats[core.name] = { total: core.total, idle: core.idle }
+                var coreHistory = root.appendSample(oldCore ? oldCore.history : [], corePercent)
+                nextCores.push({ name: core.name, coreId: core.coreId, percent: corePercent, history: coreHistory })
+                nextCpuStats[core.name] = { total: core.total, idle: core.idle, history: coreHistory }
             }
             root.previousCpuStats = nextCpuStats
             root.cpuCoreUsage = nextCores
 
-            root.memoryProcesses = data.processes || []
+            var nextAppCpuStats = ({})
+            var nextCpuApps = []
+            var sampledApps = data.processes || []
+            for (var appIndex = 0; appIndex < sampledApps.length; appIndex++) {
+                var app = sampledApps[appIndex]
+                var oldAppTicks = root.previousAppCpuStats[app.name]
+                var appTickDelta = oldAppTicks !== undefined && app.cpuTicks >= oldAppTicks
+                    ? app.cpuTicks - oldAppTicks : 0
+                nextAppCpuStats[app.name] = Number(app.cpuTicks) || 0
+                nextCpuApps.push({
+                    name: app.name,
+                    percent: systemTickDelta > 0 ? appTickDelta * 100 / systemTickDelta : 0
+                })
+            }
+            root.previousAppCpuStats = nextAppCpuStats
+            nextCpuApps.sort(function(a, b) { return b.percent - a.percent })
+            root.topCpuApps = nextCpuApps.slice(0, 5)
+
+            root.memoryProcesses = (data.processes || []).filter(function(app) {
+                return Number(app.rssKiB) > 25 * 1024
+            })
             root.memoryTotalKiB = Math.max(1, Number(data.memory.totalKiB) || 1)
+            root.memorySwapTotalKiB = Math.max(0, Number(data.memory.swapTotalKiB) || 0)
+            root.memorySwapUsedKiB = Math.max(0, Number(data.memory.swapUsedKiB) || 0)
+            root.diskFreeKiB = Math.max(0, Number(data.filesystem.freeKiB) || 0)
 
             var nextDiskStats = ({})
             var nextDisks = []
@@ -392,8 +453,10 @@ PanelWindow {
             for (var netIndex = 0; netIndex < data.network.length; netIndex++) {
                 var net = data.network[netIndex]
                 var oldNet = root.previousNetworkStats[net.pid]
-                var rxRate = oldNet && net.rxBytes >= oldNet.rxBytes ? (net.rxBytes - oldNet.rxBytes) / elapsed : 0
-                var txRate = oldNet && net.txBytes >= oldNet.txBytes ? (net.txBytes - oldNet.txBytes) / elapsed : 0
+                var rxDelta = oldNet && net.rxBytes >= oldNet.rxBytes ? net.rxBytes - oldNet.rxBytes : 0
+                var txDelta = oldNet && net.txBytes >= oldNet.txBytes ? net.txBytes - oldNet.txBytes : 0
+                var rxRate = rxDelta / elapsed
+                var txRate = txDelta / elapsed
                 nextNetworkStats[net.pid] = { rxBytes: net.rxBytes, txBytes: net.txBytes }
                 if (!networkByApp[net.name]) networkByApp[net.name] = { name: net.name, rxRate: 0, txRate: 0, connections: 0 }
                 networkByApp[net.name].rxRate += rxRate
@@ -402,8 +465,27 @@ PanelWindow {
             }
             root.previousNetworkStats = nextNetworkStats
             var nextNetworkApps = Object.keys(networkByApp).map(function(name) { return networkByApp[name] })
+                .filter(function(app) { return app.rxRate > 0 || app.txRate > 0 })
             nextNetworkApps.sort(function(a, b) { return (b.rxRate + b.txRate) - (a.rxRate + a.txRate) })
             root.networkApps = nextNetworkApps.slice(0, 24)
+
+            var nextInterfaceStats = ({})
+            var globalRxDelta = 0, globalTxDelta = 0
+            var interfaces = data.networkInterfaces || []
+            for (var interfaceIndex = 0; interfaceIndex < interfaces.length; interfaceIndex++) {
+                var iface = interfaces[interfaceIndex]
+                var oldIface = root.previousInterfaceStats[iface.name]
+                if (oldIface) {
+                    if (iface.rxBytes >= oldIface.rxBytes) globalRxDelta += iface.rxBytes - oldIface.rxBytes
+                    if (iface.txBytes >= oldIface.txBytes) globalTxDelta += iface.txBytes - oldIface.txBytes
+                }
+                nextInterfaceStats[iface.name] = { rxBytes: iface.rxBytes, txBytes: iface.txBytes }
+            }
+            root.previousInterfaceStats = nextInterfaceStats
+            root.networkRxTotalBytes += globalRxDelta
+            root.networkTxTotalBytes += globalTxDelta
+            root.networkRxHistory = root.appendRateSample(root.networkRxHistory, globalRxDelta / elapsed / 1024)
+            root.networkTxHistory = root.appendRateSample(root.networkTxHistory, globalTxDelta / elapsed / 1024)
         }
     }
 
@@ -419,13 +501,14 @@ PanelWindow {
 
         Rectangle {
             id: card
-            width: Math.max(0, Math.min(root.expandedMetric !== "" ? 760 : 372, root.width - 32))
-            height: root.expandedMetric !== ""
-                ? Math.max(0, Math.min(620, root.height - 64))
-                : Math.min(content.implicitHeight + 32, root.height - 64)
+            width: Math.max(0, Math.min(372, root.width - 32))
+            height: Math.max(0, Math.min(
+                content.implicitHeight + (root.expandedMetric === "Memory" ? 114 : 32),
+                root.height - 64
+            ))
             x: root.cardX
             y: (parent.height - height) / 2
-            opacity: 0.69
+            opacity: 0.92
             radius: 14
             color: "#111722"
             border.color: "#3b4a63"
@@ -444,11 +527,17 @@ PanelWindow {
 
             ScrollView {
                 z: 1
-                anchors.fill: parent
-                anchors.margins: 16
+                anchors {
+                    fill: parent
+                    leftMargin: 16
+                    rightMargin: 16
+                    topMargin: 16
+                    bottomMargin: root.expandedMetric === "Memory" ? 98 : 16
+                }
                 clip: true
                 contentWidth: availableWidth
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical.policy: ScrollBar.AlwaysOff
 
                 ColumnLayout {
                     id: content
@@ -456,33 +545,47 @@ PanelWindow {
                     spacing: 12
 
                 RowLayout {
+                    id: headerRow
                     Layout.fillWidth: true
-                    Text {
-                        text: root.expandedMetric === "" ? "QSysMon" : root.expandedMetric + " details"
-                        color: "#e2e8f0"
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 17
+                    Layout.rightMargin: 44
+                    spacing: 1
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        Layout.maximumWidth: Math.max(0, content.width
+                            - (root.expandedMetric === "" ? 37 : 230))
+                        spacing: -2
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.expandedMetric === "" ? "QSysMon" : root.expandedMetric + " details"
+                            color: "#e2e8f0"
+                            font.family: "JetBrainsMono Nerd Font Mono"
+                            font.pixelSize: root.expandedMetric === "" ? 17 : 10
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.expandedMetric === "" ? root.clockText : root.clockText.slice(0, 5)
+                            color: "#e2e8f0"
+                            font.family: "JetBrainsMono Nerd Font Mono"
+                            font.pixelSize: root.expandedMetric === "" ? 17 : 10
+                            elide: Text.ElideRight
+                        }
                     }
-                    Text {
-                        text: root.clockText
-                        color: "#94a3b8"
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 12
-                        Layout.leftMargin: 6
-                    }
-                    Item { Layout.fillWidth: true }
                     Repeater {
                         model: root.expandedMetric !== "" ? [
-                            { key: "CPU", icon: "▦" },
-                            { key: "Memory", icon: "▤" },
-                            { key: "Disk", icon: "▱" },
-                            { key: "Network", icon: "⇄" }
+                            { key: "CPU", icon: "󰍛" },
+                            { key: "Memory", icon: "▦" },
+                            { key: "Disk", icon: "" },
+                            { key: "Network", icon: "󰌘" }
                         ] : []
                         delegate: ShellButton {
                             required property var modelData
-                            Layout.preferredWidth: 30
+                            Layout.preferredWidth: 36
                             Layout.preferredHeight: 28
+                            padding: 0
                             text: modelData.icon
+                            font.pixelSize: 22
                             selected: root.expandedMetric === modelData.key
                             onClicked: root.showDetails(modelData.key)
                             ShellToolTip {
@@ -495,8 +598,12 @@ PanelWindow {
                     ShellButton {
                         id: overviewButton
                         visible: root.expandedMetric !== ""
-                        Layout.preferredWidth: 30
+                        Layout.preferredWidth: 36
+                        Layout.preferredHeight: 28
+                        padding: 0
+                        Layout.leftMargin: 4
                         text: "←"
+                        font.pixelSize: 18
                         onClicked: root.showOverview()
                         ShellToolTip {
                             parent: overviewButton
@@ -504,20 +611,13 @@ PanelWindow {
                             text: "Overview"
                         }
                     }
-                    ShellButton {
-                        id: closeButton
-                        Layout.preferredWidth: 44
-                        Layout.preferredHeight: 36
-                        text: "×"
-                        onClicked: root.close()
-                    }
                 }
 
                 Repeater {
                     model: root.expandedMetric === "" ? [
-                        { key: "CPU", name: "CPU", value: root.cpuPercent.toFixed(1) + "%", samples: root.cpuHistory, tint: "#8db8ff" },
-                        { key: "Memory", name: "Memory", value: root.memorySummary + "  ·  " + root.memoryPercent.toFixed(1) + "%", samples: root.memoryHistory, tint: "#a8d5a2" },
-                        { key: "Disk", name: "Disk / Storage", value: root.diskSummary + "  ·  " + root.diskPercent.toFixed(1) + "%", samples: root.diskHistory, tint: "#e2c17b" }
+                        { key: "CPU", name: "CPU", value: root.cpuPercent.toFixed(1) + "%", samples: root.cpuHistory, tint: root.accentColor },
+                        { key: "Memory", name: "Memory", value: root.memorySummary + "  ·  " + root.memoryPercent.toFixed(1) + "%", samples: root.memoryHistory, tint: root.accentColor },
+                        { key: "Disk", name: "Disk / Storage", value: root.diskSummary + "  ·  " + root.diskPercent.toFixed(1) + "%", samples: root.diskHistory, tint: root.accentColor }
                     ] : []
 
                     delegate: Rectangle {
@@ -549,7 +649,7 @@ PanelWindow {
                                 }
                                 Text {
                                     text: modelData.value
-                                    color: "#dce5f2"
+                                    color: root.accentColor
                                     font.family: "JetBrainsMono Nerd Font Mono"
                                     font.pixelSize: 11
                                     elide: Text.ElideRight
@@ -668,7 +768,63 @@ PanelWindow {
                     visible: root.expandedMetric === "CPU"
                     Layout.fillWidth: true
                     spacing: 10
-                    Text { text: root.cpuCoreUsage.length + " logical processors · per-core live utilization"; color: "#94a3b8"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 11 }
+                    Text {
+                        text: "Top 5 apps by CPU share · total machine capacity"
+                        color: "#94a3b8"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.pixelSize: 11
+                    }
+                    Repeater {
+                        model: root.topCpuApps
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                text: modelData.name
+                                color: "#dce5f2"
+                                font.family: "JetBrainsMono Nerd Font Mono"
+                                font.pixelSize: 10
+                                elide: Text.ElideRight
+                                Layout.preferredWidth: 92
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 5
+                                radius: 3
+                                color: "#0c111a"
+                                Rectangle {
+                                    width: parent.width * Math.max(0, Math.min(100, modelData.percent)) / 100
+                                    height: parent.height
+                                    radius: 3
+                                    color: root.accentColor
+                                }
+                            }
+                            Text {
+                                text: modelData.percent.toFixed(1) + "%"
+                                color: root.accentColor
+                                font.family: "JetBrainsMono Nerd Font Mono"
+                                font.pixelSize: 10
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: 48
+                            }
+                        }
+                    }
+                    Text {
+                        visible: root.topCpuApps.length === 0
+                        text: "Collecting app CPU usage…"
+                        color: "#64748b"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.pixelSize: 10
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: root.cpuCoreUsage.length + " logical processors · per-core live utilization"
+                        color: "#94a3b8"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                    }
                     GridLayout {
                         Layout.fillWidth: true
                         columns: Math.max(1, Math.min(8, Math.floor((card.width - 72) / 190)))
@@ -688,18 +844,20 @@ PanelWindow {
                                     anchors.margins: 12
                                     RowLayout {
                                         Layout.fillWidth: true
-                                        Text { text: modelData.name; color: "#8db8ff"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 13 }
+                                        Text { text: modelData.name; color: root.accentColor; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 13 }
                                         Item { Layout.fillWidth: true }
-                                        Text { text: modelData.percent.toFixed(1) + "%"; color: "#e2e8f0"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 13 }
+                                        Text { text: root.cpuCoreTemperature(modelData.coreId); color: "#f0dd89"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 10 }
+                                        Text { text: modelData.percent.toFixed(1) + "%"; color: root.accentColor; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 13 }
                                     }
-                                    Rectangle {
+                                    Canvas {
+                                        id: coreGraph
                                         Layout.fillWidth: true
-                                        height: 8
-                                        radius: 4
-                                        color: "#0c111a"
-                                        Rectangle { width: parent.width * modelData.percent / 100; height: parent.height; radius: 4; color: "#8db8ff" }
+                                        Layout.preferredHeight: 38
+                                        property var samples: modelData.history
+                                        property color lineColor: root.accentColor
+                                        onSamplesChanged: requestPaint()
+                                        onPaint: root.drawGraph(coreGraph, samples, lineColor)
                                     }
-                                    Item { Layout.fillHeight: true }
                                 }
                             }
                         }
@@ -711,7 +869,7 @@ PanelWindow {
                     Layout.fillWidth: true
                     spacing: 8
                     Text {
-                        text: "Top processes by resident memory · " + root.memorySummary
+                        text: "Apps over 25 MiB resident memory · " + root.memorySummary
                         color: "#94a3b8"
                         font.family: "JetBrainsMono Nerd Font Mono"
                         font.pixelSize: 11
@@ -735,21 +893,35 @@ PanelWindow {
                                     height: 5
                                     radius: 3
                                     color: "#161d2a"
-                                    Rectangle { width: parent.width * modelData.rssKiB / root.memoryTotalKiB; height: parent.height; radius: 3; color: "#a8d5a2" }
+                                    Rectangle { width: parent.width * modelData.rssKiB / root.memoryTotalKiB; height: parent.height; radius: 3; color: root.accentColor }
                                 }
                             }
-                            Text { text: root.formatMemorySize(modelData.rssKiB) + " · " + (100 * modelData.rssKiB / root.memoryTotalKiB).toFixed(1) + "%"; color: "#a8d5a2"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 10; Layout.preferredWidth: 112; horizontalAlignment: Text.AlignRight }
+                            Text { text: root.formatMemorySize(modelData.rssKiB) + " · " + (100 * modelData.rssKiB / root.memoryTotalKiB).toFixed(1) + "%"; color: root.accentColor; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 10; Layout.preferredWidth: 112; horizontalAlignment: Text.AlignRight }
                         }
                     }
-                    Text { visible: root.memoryProcesses.length === 0; text: "No process memory data available."; color: "#94a3b8"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 11 }
+                    Text { visible: root.memoryProcesses.length === 0; text: "No apps are using more than 25 MiB of resident memory."; color: "#94a3b8"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 11 }
                 }
 
                 ColumnLayout {
                     visible: root.expandedMetric === "Disk"
                     Layout.fillWidth: true
                     spacing: 8
-                    Text { text: "Filesystem /: " + root.diskSummary + " · " + root.diskPercent.toFixed(1) + "% used"; color: "#e2c17b"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 12 }
-                    Text { text: "Physical device counters · throughput and I/O operations per second"; color: "#94a3b8"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 11 }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Filesystem /: " + root.diskSummary + " · " + root.diskPercent.toFixed(1) + "% used · " + root.formatMemorySize(root.diskFreeKiB) + " free"
+                        color: root.accentColor
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Physical device counters · throughput and I/O operations per second"
+                        color: "#94a3b8"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                    }
                     Repeater {
                         model: root.diskStats
                         delegate: Rectangle {
@@ -764,14 +936,14 @@ PanelWindow {
                                 anchors.margins: 12
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Text { text: modelData.name; color: "#e2c17b"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 12 }
+                                    Text { text: modelData.name; color: root.accentColor; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 12 }
                                     Item { Layout.fillWidth: true }
-                                    Text { text: "busy " + modelData.busy.toFixed(0) + "%"; color: "#94a3b8"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 9 }
+                                    Text { text: "busy " + modelData.busy.toFixed(0) + "%"; color: root.accentColor; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 9 }
                                 }
                                 RowLayout {
                                     Layout.fillWidth: true
                                     spacing: 12
-                                    Text { text: "↓ " + root.formatRate(modelData.readRate); color: "#dce5f2"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 10; Layout.fillWidth: true }
+                                    Text { text: "↓ " + root.formatRate(modelData.readRate); color: root.accentColor; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 10; Layout.fillWidth: true }
                                     Text { text: "↑ " + root.formatRate(modelData.writeRate); color: "#dce5f2"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 10; Layout.fillWidth: true }
                                     Text { text: "R " + modelData.readOps.toFixed(0) + " /s · W " + modelData.writeOps.toFixed(0) + " /s"; color: "#94a3b8"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 9; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight }
                                 }
@@ -785,30 +957,164 @@ PanelWindow {
                     visible: root.expandedMetric === "Network"
                     Layout.fillWidth: true
                     spacing: 8
-                    Text { text: "Active TCP connections by application · rates sampled live"; color: "#70d4c4"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 12 }
-                    Text { text: "↑ sent   ↓ received · UDP per-app byte counters are not exposed by the socket monitor"; color: "#94a3b8"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 10 }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Network traffic · all non-loopback interfaces"
+                        color: "#70d4c4"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Receive/send rates cover all interfaces; the list shows apps with traffic in the latest sample."
+                        color: "#94a3b8"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.pixelSize: 10
+                        wrapMode: Text.WordWrap
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text {
+                            text: "↓ Received total · " + root.formatDataSize(root.networkRxTotalBytes)
+                            color: root.accentColor
+                            font.family: "JetBrainsMono Nerd Font Mono"
+                            font.pixelSize: 10
+                        }
+                        Text {
+                            text: "↑ Sent total · " + root.formatDataSize(root.networkTxTotalBytes)
+                            color: "#70d4c4"
+                            font.family: "JetBrainsMono Nerd Font Mono"
+                            font.pixelSize: 10
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            text: "↓ " + root.formatRate(root.networkRxHistory.length ? root.networkRxHistory[root.networkRxHistory.length - 1] : 0)
+                            color: root.accentColor
+                            font.family: "JetBrainsMono Nerd Font Mono"
+                            font.pixelSize: 10
+                        }
+                        Item { Layout.fillWidth: true }
+                        Text {
+                            text: "↑ " + root.formatRate(root.networkTxHistory.length ? root.networkTxHistory[root.networkTxHistory.length - 1] : 0)
+                            color: "#70d4c4"
+                            font.family: "JetBrainsMono Nerd Font Mono"
+                            font.pixelSize: 10
+                        }
+                    }
+                    Canvas {
+                        id: networkGraph
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 72
+                        onPaint: root.drawNetworkGraph(networkGraph)
+                        Connections {
+                            target: root
+                            function onNetworkRxHistoryChanged() { networkGraph.requestPaint() }
+                            function onNetworkTxHistoryChanged() { networkGraph.requestPaint() }
+                        }
+                    }
+                    Text {
+                        text: "Active TCP applications by current usage"
+                        color: "#94a3b8"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.pixelSize: 11
+                    }
                     Repeater {
                         model: root.networkApps
                         delegate: Rectangle {
                             required property var modelData
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 54
+                            Layout.preferredHeight: 60
                             radius: 8
                             color: "#161d2a"
                             border.color: "#2b364a"
-                            RowLayout {
+                            ColumnLayout {
                                 anchors.fill: parent
                                 anchors.margins: 12
-                                spacing: 12
-                                Text { text: modelData.name; color: "#dce5f2"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
-                                Text { text: modelData.connections + " TCP"; color: "#64748b"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 9; Layout.preferredWidth: 56 }
-                                Text { text: "↓ " + root.formatRate(modelData.rxRate / 1024); color: "#8db8ff"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 10; Layout.preferredWidth: 100; horizontalAlignment: Text.AlignRight }
-                                Text { text: "↑ " + root.formatRate(modelData.txRate / 1024); color: "#70d4c4"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 10; Layout.preferredWidth: 100; horizontalAlignment: Text.AlignRight }
+                                spacing: 4
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: modelData.name; color: "#dce5f2"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { text: modelData.connections + " TCP"; color: "#64748b"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 9 }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: "↓ " + root.formatRate(modelData.rxRate / 1024); color: root.accentColor; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 10; Layout.fillWidth: true }
+                                    Text { text: "↑ " + root.formatRate(modelData.txRate / 1024); color: "#70d4c4"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 10; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight }
+                                }
                             }
                         }
                     }
-                    Text { visible: root.networkApps.length === 0; text: "No active TCP applications with byte counters right now."; color: "#94a3b8"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 11 }
+                    Text { visible: root.networkApps.length === 0; text: "No active TCP apps transferring data in the latest sample."; color: "#94a3b8"; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 11 }
                 }
+            }
+            }
+
+            ShellButton {
+                id: closeButton
+                z: 3
+                width: 36
+                height: 28
+                x: parent.width - width - 16
+                y: headerRow.mapToItem(card, 0, 0).y + (headerRow.height - height) / 2
+                text: "×"
+                onClicked: root.close()
+            }
+
+            Rectangle {
+                visible: root.expandedMetric === "Memory"
+                z: 2
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                anchors.bottomMargin: 16
+                height: 66
+                radius: 8
+                color: "#161d2a"
+                border.color: "#2b364a"
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 5
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text { text: "Swap"; color: root.accentColor; font.family: "JetBrainsMono Nerd Font Mono"; font.pixelSize: 11 }
+                        Item { Layout.fillWidth: true }
+                        Text {
+                            text: root.memorySwapTotalKiB > 0
+                                ? root.formatMemorySize(root.memorySwapUsedKiB) + " / " + root.formatMemorySize(root.memorySwapTotalKiB)
+                                : "Not configured"
+                            color: "#dce5f2"
+                            font.family: "JetBrainsMono Nerd Font Mono"
+                            font.pixelSize: 10
+                        }
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 6
+                        radius: 3
+                        color: "#0c111a"
+                        Rectangle {
+                            width: root.memorySwapTotalKiB > 0
+                                ? parent.width * Math.max(0, Math.min(1, root.memorySwapUsedKiB / root.memorySwapTotalKiB))
+                                : 0
+                            height: parent.height
+                            radius: 3
+                            color: root.accentColor
+                        }
+                    }
+                    Text {
+                        visible: root.memorySwapTotalKiB > 0
+                        text: root.formatMemorySize(Math.max(0, root.memorySwapTotalKiB - root.memorySwapUsedKiB)) + " free"
+                        color: "#94a3b8"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.pixelSize: 9
+                    }
                 }
             }
         }
