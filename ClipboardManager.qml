@@ -37,6 +37,10 @@ PanelWindow {
 
     function positionOppositeFocusedWindow() {
         var margin = 12
+        if (service && service.forceCardsRight) {
+            openTargetX = root.width - card.width - margin
+            return
+        }
         var activeWindow = focusedWindowGeometry()
         if (!activeWindow) {
             openTargetX = PanelPlacement.oppositeTargetX(service, root.screen.x,
@@ -103,6 +107,7 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
+        function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
     }
 
     onVisibleChanged: {

@@ -39,6 +39,13 @@ QtObject {
     property string appMenuInitialText: ""
     property bool gDictCalcOpen: false
     property string raisedCardModule: ""
+    property bool forceCardsRight: false
+    signal moveCardsRightRequested()
+    onActiveWindowIdChanged: forceCardsRight = false
+    function moveOpenCardsToRight() {
+        forceCardsRight = true
+        moveCardsRightRequested()
+    }
     property string gDictCalcInitialQuery: ""
     property bool qSysMonOpen: false
     property bool qNoteOpen: false

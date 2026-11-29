@@ -37,6 +37,7 @@ ShellRoot {
         switcherService.requestClockClose(true)
         switcherService.closeCompactClock()
         switcherService.idleConfigOpen = false
+        switcherService.forceCardsRight = false
     }
 
     Shortcut {
@@ -276,6 +277,13 @@ ShellRoot {
         model: Quickshell.screens
         HotEdgeLeft {
             onCloseShellCardsRequested: root.closeAllShellPanels()
+        }
+    }
+
+    Variants {
+        model: Quickshell.screens
+        HotEdgeRight {
+            onMoveCardsRightRequested: switcherService.moveOpenCardsToRight()
         }
     }
 

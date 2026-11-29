@@ -6,7 +6,7 @@ PanelWindow {
     id: edge
 
     required property var modelData
-    required property var service
+    signal moveCardsRightRequested()
 
     screen: modelData
     anchors {
@@ -31,6 +31,6 @@ PanelWindow {
         height: parent.height * 0.20
         hoverEnabled: true
         acceptedButtons: Qt.NoButton
-        onEntered: edge.service.showQNote()
+        onEntered: edge.moveCardsRightRequested()
     }
 }

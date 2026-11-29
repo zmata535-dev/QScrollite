@@ -42,7 +42,7 @@ PanelWindow {
         var totalWidth = card.width
         var preferredX = PanelPlacement.oppositeTargetX(service, root.screen.x,
             root.width, totalWidth, 12)
-        if (otherSidePanelOpen) {
+        if (otherSidePanelOpen && !(service && service.forceCardsRight)) {
             openTargetX = preferredX < root.width / 2
                 ? root.width - totalWidth - 12 : 12
         } else {
@@ -78,6 +78,7 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
+        function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
     }
 
     NumberAnimation {

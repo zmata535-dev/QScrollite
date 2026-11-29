@@ -22,6 +22,9 @@ function focusedWindowIsLeft(service, screenX, screenWidth) {
 
 function oppositeTargetX(service, screenX, screenWidth, panelWidth, margin) {
     var gap = Number(margin || 12)
+    if (service && service.forceCardsRight) {
+        return Number(screenWidth) - Number(panelWidth) - gap
+    }
     return focusedWindowIsLeft(service, screenX, screenWidth)
         ? Number(screenWidth) - Number(panelWidth) - gap
         : gap

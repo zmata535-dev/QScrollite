@@ -59,6 +59,7 @@ PanelWindow {
         target: root.service
         function onActiveWindowIdChanged() { root.repositionAfterFocusChange() }
         function onOpenChanged() { if (!root.service.open) root.repositionAfterFocusChange() }
+        function onMoveCardsRightRequested() { root.repositionAfterFocusChange() }
     }
 
     onVisibleChanged: {

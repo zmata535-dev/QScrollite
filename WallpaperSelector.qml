@@ -95,6 +95,7 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!windowSwitcherService.appSwitcherHovered) selectorWindow.repositionAfterSwitcher()
         }
+        function onMoveCardsRightRequested() { selectorWindow.repositionAfterSwitcher() }
     }
 
     color: "#35080c16"

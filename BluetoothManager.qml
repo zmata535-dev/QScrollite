@@ -58,6 +58,7 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
+        function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
     }
 
     Component.onCompleted: {

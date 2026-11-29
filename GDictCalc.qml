@@ -10,6 +10,39 @@ import "PanelPlacement.js" as PanelPlacement
 PanelWindow {
     id: root
 
+    component VerticalOverflowFade: Item {
+        property var target: null
+        property color fadeColor: "#161d2a"
+        anchors.fill: parent
+        z: 2
+
+        Rectangle {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 18
+            visible: parent.target !== null && parent.target.contentHeight > parent.target.height + 1 &&
+                parent.target.contentY > 1
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: fadeColor }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+        }
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 18
+            visible: parent.target !== null && parent.target.contentHeight > parent.target.height + 1 &&
+                parent.target.contentY + parent.target.height < parent.target.contentHeight - 1
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 1.0; color: fadeColor }
+            }
+        }
+    }
+
     required property var service
 
     screen: Quickshell.screens[0]
@@ -60,7 +93,7 @@ PanelWindow {
         Qt.callLater(function() {
             if (!root.visible || PanelPlacement.switcherActive(root.service)) return
             var activeId = String(root.service.activeWindowId || "")
-            if (!activeId || (!force && activeId === root.focusAtOpen)) return
+            if (!force && (!activeId || activeId === root.focusAtOpen)) return
             root.focusAtOpen = activeId
             root.updateOpenTarget()
             slideIn.stop()
@@ -136,6 +169,7 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!root.service.appSwitcherHovered) root.repositionForFocusedApp(true)
         }
+        function onMoveCardsRightRequested() { root.repositionForFocusedApp(true) }
     }
 
     Shortcut {
@@ -197,7 +231,7 @@ PanelWindow {
     readonly property string weatherUrl: "https://wttr.in/" +
         encodeURIComponent(weatherProcess.location).replace(/%20/g, "+")
     readonly property string weatherImageUrl: weatherProcess.imageLocation.length
-        ? "https://wttr.in/" + encodeURIComponent(weatherProcess.imageLocation).replace(/%20/g, "+") + ".png?Fnd"
+        ? "https://wttr.in/" + encodeURIComponent(weatherProcess.imageLocation).replace(/%20/g, "+") + ".png?F2"
         : ""
     readonly property string calculationResult: {
         var result = Scientific.evaluate(expression)
@@ -691,9 +725,14 @@ PanelWindow {
 
         Rectangle {
             id: card
-            width: Math.max(0, Math.min(480, root.width - 24) * root.widthScale)
+            readonly property real baseWidth: Math.max(0, Math.min(480, root.width - 24) * root.widthScale)
+            readonly property real horizontalChrome: 40 * root.widthScale
+            width: root.weatherResult && root.googleResultTitle.length > 0 &&
+                weatherImage.status === Image.Ready && weatherImage.sourceSize.width > 0
+                ? Math.min(root.width - 24, Math.max(baseWidth, weatherImage.sourceSize.width + horizontalChrome))
+                : baseWidth
             height: Math.min(content.implicitHeight + 30, root.height - 48)
-            x: root.cardX
+            x: Math.min(root.cardX, Math.max(12, root.width - width - 12))
             y: (parent.height - height) / 2
             radius: 14
             color: "#111722"
@@ -762,6 +801,14 @@ PanelWindow {
                                 root.focusSearchBox()
                             })
                         }
+                    }
+
+                    ShellButton {
+                        font.pixelSize: 10
+                        focusPolicy: Qt.NoFocus
+                        visible: root.dictionaryMode && root.googleResultText.length > 0
+                        text: "Copy"
+                        onClicked: root.copyResult()
                     }
 
                     ShellButton {
@@ -1003,7 +1050,10 @@ PanelWindow {
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: root.dictionaryMode
-                            ? Math.min(root.weatherResult ? 260 : 220, resultColumn.implicitHeight + 16) : 42
+                            ? ((root.weatherResult || root.dictionaryApiResult)
+                                ? Math.min(Math.max(260, root.height - 220), resultColumn.implicitHeight + 16)
+                                : Math.min(220, resultColumn.implicitHeight + 16))
+                            : 42
                         radius: 7
                         color: "#161d2a"
                         border.color: "#2b364a"
@@ -1015,13 +1065,32 @@ PanelWindow {
                             anchors.leftMargin: 6 * root.widthScale
                             anchors.rightMargin: 6 * root.widthScale
                             visible: !root.dictionaryMode
-                            Text {
+                            Item {
                                 Layout.fillWidth: true
-                                text: root.calculationResult || (root.expression.length ? "Invalid expression" : "Enter an expression")
-                                color: root.calculationResult ? "#abc7ff" : "#8092ab"
-                                font.family: "JetBrainsMono Nerd Font Mono"
-                                font.pixelSize: 14
-                                elide: Text.ElideRight
+                                implicitHeight: calcResultText.implicitHeight
+                                clip: true
+
+                                Text {
+                                    id: calcResultText
+                                    width: parent.width
+                                    text: root.calculationResult || (root.expression.length ? "Invalid expression" : "Enter an expression")
+                                    color: root.calculationResult ? "#abc7ff" : "#8092ab"
+                                    font.family: "JetBrainsMono Nerd Font Mono"
+                                    font.pixelSize: 14
+                                }
+
+                                Rectangle {
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    anchors.right: parent.right
+                                    width: 24
+                                    visible: calcResultText.implicitWidth > calcResultText.width
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0.0; color: "transparent" }
+                                        GradientStop { position: 1.0; color: "#161d2a" }
+                                    }
+                                }
                             }
                             ShellButton {
                                 font.pixelSize: 10
@@ -1086,105 +1155,114 @@ PanelWindow {
                                     font.bold: true
                                 }
                             }
-                            ShellButton {
-                                font.pixelSize: 10
-                                focusPolicy: Qt.NoFocus
-                                Layout.alignment: Qt.AlignRight
-                                visible: root.googleResultText.length > 0
-                                implicitHeight: 24
-                                text: "Copy"
-                                onClicked: root.copyResult()
-                            }
-                            ScrollView {
-                                id: definitionScrollView
+                            Item {
                                 visible: root.dictionaryApiResult
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 180
-                                clip: true
-                                ScrollBar.vertical.policy: ScrollBar.AsNeeded
+                                Layout.preferredHeight: Math.min(definitionColumn.implicitHeight, Math.max(180, root.height - 260))
 
-                                ColumnLayout {
-                                    width: definitionScrollView.availableWidth
-                                    spacing: 7
+                                ScrollView {
+                                    id: definitionScrollView
+                                    anchors.fill: parent
+                                    clip: true
+                                    ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
-                                    Repeater {
-                                        model: root.dictionaryMeanings
+                                    ColumnLayout {
+                                        id: definitionColumn
+                                        width: definitionScrollView.availableWidth
+                                        spacing: 7
 
-                                        delegate: ColumnLayout {
-                                            required property var modelData
-                                            Layout.fillWidth: true
-                                            spacing: 3
+                                        Repeater {
+                                            model: root.dictionaryMeanings
 
-                                            Text {
+                                            delegate: ColumnLayout {
+                                                required property var modelData
                                                 Layout.fillWidth: true
-                                                text: modelData.partOfSpeech
-                                                color: "#abc7ff"
-                                                font.family: "JetBrainsMono Nerd Font Mono"
-                                                font.pixelSize: 10
-                                                font.bold: true
-                                            }
+                                                spacing: 3
 
-                                            Repeater {
-                                                model: modelData.definitions
-
-                                                delegate: ColumnLayout {
-                                                    required property var modelData
+                                                Text {
                                                     Layout.fillWidth: true
-                                                    spacing: 1
+                                                    text: modelData.partOfSpeech
+                                                    color: "#abc7ff"
+                                                    font.family: "JetBrainsMono Nerd Font Mono"
+                                                    font.pixelSize: 10
+                                                    font.bold: true
+                                                }
 
-                                                    Text {
-                                                        Layout.fillWidth: true
-                                                        text: "• " + modelData.definition
-                                                        color: "#e2e8f0"
-                                                        font.family: "JetBrainsMono Nerd Font Mono"
-                                                        font.pixelSize: 11
-                                                        wrapMode: Text.Wrap
-                                                    }
+                                                Repeater {
+                                                    model: modelData.definitions
 
-                                                    Text {
+                                                    delegate: ColumnLayout {
+                                                        required property var modelData
                                                         Layout.fillWidth: true
-                                                        visible: modelData.example.length > 0
-                                                        text: "  Example: “" + modelData.example + "”"
-                                                        color: "#94a3b8"
-                                                        font.family: "JetBrainsMono Nerd Font Mono"
-                                                        font.pixelSize: 10
-                                                        wrapMode: Text.Wrap
+                                                        spacing: 1
+
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            text: "• " + modelData.definition
+                                                            color: "#e2e8f0"
+                                                            font.family: "JetBrainsMono Nerd Font Mono"
+                                                            font.pixelSize: 11
+                                                            wrapMode: Text.Wrap
+                                                        }
+
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            visible: modelData.example.length > 0
+                                                            text: "  Example: “" + modelData.example + "”"
+                                                            color: "#94a3b8"
+                                                            font.family: "JetBrainsMono Nerd Font Mono"
+                                                            font.pixelSize: 10
+                                                            wrapMode: Text.Wrap
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
                                 }
+
+                                VerticalOverflowFade {
+                                    target: definitionScrollView.contentItem
+                                }
                             }
 
-                            Flickable {
-                                id: googleAnswerFlickable
+                            Item {
                                 visible: root.googleResultText.length > 0 && !root.weatherResult && !root.dictionaryApiResult
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 180
-                                contentWidth: width
-                                contentHeight: Math.max(height, googleAnswerText.implicitHeight)
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
 
-                                Text {
-                                    id: googleAnswerText
-                                    width: googleAnswerFlickable.width
-                                    text: root.googleResultText
-                                    color: "#e2e8f0"
-                                    font.family: "JetBrainsMono Nerd Font Mono"
-                                    font.pixelSize: 11
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
+                                Flickable {
+                                    id: googleAnswerFlickable
+                                    anchors.fill: parent
+                                    contentWidth: width
+                                    contentHeight: Math.max(height, googleAnswerText.implicitHeight)
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+
+                                    Text {
+                                        id: googleAnswerText
+                                        width: googleAnswerFlickable.width
+                                        text: root.googleResultText
+                                        color: "#e2e8f0"
+                                        font.family: "JetBrainsMono Nerd Font Mono"
+                                        font.pixelSize: 11
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                    }
+
+                                    ScrollBar.vertical: ScrollBar { }
                                 }
 
-                                ScrollBar.vertical: ScrollBar { }
+                                VerticalOverflowFade {
+                                    target: googleAnswerFlickable
+                                }
                             }
                             Flickable {
                                 id: weatherImageFlickable
                                 visible: root.weatherResult && root.googleResultTitle.length > 0
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 190
+                                Layout.preferredHeight: weatherImage.status === Image.Ready && weatherImage.sourceSize.height > 0
+                                    ? weatherImage.height : 190
                                 contentWidth: Math.max(width, weatherImage.width)
                                 contentHeight: Math.max(height, weatherImage.height)
                                 clip: true
@@ -1192,9 +1270,8 @@ PanelWindow {
 
                                 Image {
                                     id: weatherImage
-                                    width: weatherImageFlickable.width * 1.5
-                                    height: sourceSize.width > 0
-                                        ? width * sourceSize.height / sourceSize.width : weatherImageFlickable.height
+                                    width: sourceSize.width > 0 ? sourceSize.width : weatherImageFlickable.width
+                                    height: sourceSize.height > 0 ? sourceSize.height : 190
                                     source: weatherImageFlickable.visible ? root.weatherImageUrl : ""
                                     fillMode: Image.PreserveAspectFit
                                     asynchronous: true
