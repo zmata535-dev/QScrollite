@@ -1205,6 +1205,68 @@ QtObject {
         }
     }
 
+    property string defaultBrowserDesktopId: ""
+
+    property var defaultBrowserProcess: Process {
+        command: ["xdg-settings", "get", "default-web-browser"]
+        running: true
+        stdout: SplitParser {
+            onRead: data => {
+                var value = String(data || "").trim().toLowerCase();
+                if (value) service.defaultBrowserDesktopId = value;
+            }
+        }
+    }
+
+    property var browserFocusTimer: Timer {
+        interval: 350
+        repeat: false
+        onTriggered: service.focusBrowserWindow()
+    }
+
+    function isBrowserWindow(win) {
+        if (!win) return false;
+        var app = String(win.appId || "").toLowerCase();
+        var entry = appEntryForWindow(win);
+        var entryId = entry ? normalizedDesktopEntryId(entry.id).toLowerCase() : "";
+        var browserId = defaultBrowserDesktopId;
+        if (browserId) {
+            var browserBase = browserId.replace(/\.desktop$/, "");
+            if (entryId === browserId || app === browserBase || app + ".desktop" === browserId)
+                return true;
+        }
+        var knownBrowsers = [
+            "helium", "firefox", "chromium", "google-chrome", "brave-browser",
+            "vivaldi", "zen", "librewolf", "epiphany", "floorp", "microsoft-edge"
+        ];
+        for (var i = 0; i < knownBrowsers.length; i++) {
+            if (app.indexOf(knownBrowsers[i]) !== -1) return true;
+        }
+        return false;
+    }
+
+    function focusBrowserWindow() {
+        for (var i = 0; i < workspaces.length; i++) {
+            var windows = workspaces[i].windows || [];
+            for (var j = 0; j < windows.length; j++) {
+                if (isBrowserWindow(windows[j])) {
+                    focusWindow(windows[j], true);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    function openUrlAndFocusBrowser(url) {
+        if (!url) return;
+        Qt.openUrlExternally(url);
+        if (!focusBrowserWindow()) {
+            refresh();
+        }
+        browserFocusTimer.restart();
+    }
+
     function closeWindow(win) {
         if (!win || win.id === undefined || win.id === null) return;
         var id = win.id.toString();

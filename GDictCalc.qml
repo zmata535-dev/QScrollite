@@ -69,9 +69,8 @@ PanelWindow {
     property real openTargetX: 12
     property string focusAtOpen: ""
     property bool openingScheduled: false
-    property bool focusSearchBoxOnPointerHover: false
     property var focusedInput: null
-    readonly property real widthScale: 0.7
+    readonly property real widthScale: 0.84
     readonly property bool comboPopupOpen:
         languageFrom.popup.visible || languageSelect.popup.visible ||
         convertCategory.popup.visible || targetSelect.popup.visible
@@ -123,13 +122,7 @@ PanelWindow {
             "hl.dispatch(hl.dsp.cursor.move({ x = " + Math.round(point.x)
                 + ", y = " + Math.round(point.y) + " }))"
         ])
-        focusSearchBoxOnPointerHover = true
-        Qt.callLater(function() {
-            if (root.visible && root.focusSearchBoxOnPointerHover && cardHover.hovered) {
-                root.focusSearchBoxOnPointerHover = false
-                root.focusSearchBox()
-            }
-        })
+        root.focusSearchBox()
     }
 
     NumberAnimation {
@@ -139,7 +132,10 @@ PanelWindow {
         to: root.openTargetX
         duration: 300
         easing.type: Easing.OutCubic
-        onFinished: pointerToSearchBoxTimer.restart()
+        onFinished: {
+            root.focusSearchBox()
+            pointerToSearchBoxTimer.restart()
+        }
     }
 
     Timer {
@@ -175,8 +171,8 @@ PanelWindow {
     Shortcut {
         sequence: "Ctrl+T"
         context: Qt.WindowShortcut
-        enabled: root.visible
-        onActivated: root.searchGoogle("translate")
+        enabled: root.visible && languageFrom.currentText !== languageSelect.currentText
+        onActivated: root.openGoogleTranslation()
     }
     Shortcut {
         sequence: "Ctrl+W"
@@ -188,13 +184,13 @@ PanelWindow {
         sequence: "Ctrl+P"
         context: Qt.WindowShortcut
         enabled: root.visible
-        onActivated: root.searchGoogle("price")
+        onActivated: root.openWebSearch("current price")
     }
     Shortcut {
         sequence: "Ctrl+O"
         context: Qt.WindowShortcut
         enabled: root.visible
-        onActivated: root.searchGoogle("convert")
+        onActivated: root.openWebConversion()
     }
     Shortcut {
         sequence: "Ctrl+S"
@@ -205,8 +201,23 @@ PanelWindow {
     Shortcut {
         sequence: "Ctrl+L"
         context: Qt.WindowShortcut
-        enabled: root.visible && !root.dictionaryMode
+        enabled: root.visible
         onActivated: root.showDetectedColor()
+    }
+    Shortcut {
+        sequence: "Ctrl+D"
+        context: Qt.WindowShortcut
+        enabled: root.visible
+        onActivated: {
+            if (root.dictionaryMode) {
+                root.dictionaryMode = false
+                root.colorResult = false
+                root.statusText = ""
+                Qt.callLater(function() { calcField.forceActiveFocus() })
+            } else {
+                root.searchDefinition()
+            }
+        }
     }
 
     property bool dictionaryMode: false
@@ -222,10 +233,12 @@ PanelWindow {
     property string googleResultText: ""
     property string dictionaryPhonetic: ""
     property var dictionaryMeanings: []
+    property bool definitionSecondLanguageTried: false
     property bool weatherResult: false
     property bool colorResult: false
     property string detectedColor: ""
     property bool dictionaryApiResult: false
+    property string dictionarySourceUrl: ""
     property bool searching: false
     property int googleSearchGeneration: 0
     readonly property string weatherUrl: "https://wttr.in/" +
@@ -256,49 +269,43 @@ PanelWindow {
         }
         return codes[language] || "en"
     }
-    function hasTwoUniversalUnits(value) {
+    function hasUniversalUnit(value) {
         var units = [
-            { id: "USD", names: ["USD", "US dollar", "US dollars", "dollar", "dollars"] },
-            { id: "EUR", names: ["EUR", "euro", "euros"] },
-            { id: "GBP", names: ["GBP", "pound sterling"] },
-            { id: "JPY", names: ["JPY", "yen"] },
-            { id: "IDR", names: ["IDR", "rupiah"] },
-            { id: "meter", names: ["m", "meter", "meters", "metre", "metres"] },
-            { id: "kilometer", names: ["km", "kilometer", "kilometers", "kilometre", "kilometres"] },
-            { id: "mile", names: ["mi", "mile", "miles"] },
-            { id: "foot", names: ["ft", "foot", "feet"] },
-            { id: "inch", names: ["in", "inch", "inches"] },
-            { id: "kilogram", names: ["kg", "kilogram", "kilograms"] },
-            { id: "gram", names: ["g", "gram", "grams"] },
-            { id: "pound", names: ["lb", "lbs", "pound", "pounds"] },
-            { id: "ounce", names: ["oz", "ounce", "ounces"] },
-            { id: "byte", names: ["B", "byte", "bytes"] },
-            { id: "kilobyte", names: ["KB", "kilobyte", "kilobytes"] },
-            { id: "megabyte", names: ["MB", "megabyte", "megabytes"] },
-            { id: "gigabyte", names: ["GB", "gigabyte", "gigabytes"] },
-            { id: "terabyte", names: ["TB", "terabyte", "terabytes"] },
-            { id: "bit", names: ["bit", "bits"] },
-            { id: "kilobit", names: ["Kbit", "kilobit", "kilobits"] },
-            { id: "megabit", names: ["Mbit", "megabit", "megabits"] },
-            { id: "gigabit", names: ["Gbit", "gigabit", "gigabits"] }
+            "USD", "US dollar", "US dollars", "dollar", "dollars",
+            "EUR", "euro", "euros",
+            "GBP", "pound sterling",
+            "JPY", "yen",
+            "IDR", "rupiah",
+            "CNY", "yuan", "RMB",
+            "AUD", "CAD", "CHF", "INR", "rupee", "rupees",
+            "m", "meter", "meters", "metre", "metres",
+            "km", "kilometer", "kilometers", "kilometre", "kilometres",
+            "mi", "mile", "miles",
+            "ft", "foot", "feet",
+            "in", "inch", "inches",
+            "kg", "kilogram", "kilograms",
+            "g", "gram", "grams",
+            "lb", "lbs", "pound", "pounds",
+            "oz", "ounce", "ounces",
+            "ton", "tons", "tonne", "tonnes",
+            "B", "byte", "bytes",
+            "KB", "kilobyte", "kilobytes",
+            "MB", "megabyte", "megabytes",
+            "GB", "gigabyte", "gigabytes",
+            "TB", "terabyte", "terabytes",
+            "bit", "bits",
+            "Kbit", "kilobit", "kilobits",
+            "Mbit", "megabit", "megabits",
+            "Gbit", "gigabit", "gigabits",
+            "Tbit", "terabit", "terabits"
         ]
         var text = String(value || "")
-        var found = {}
-        var count = 0
         for (var i = 0; i < units.length; i++) {
-            for (var j = 0; j < units[i].names.length; j++) {
-                var escaped = units[i].names[j].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-                var pattern = new RegExp("(^|[^A-Za-z0-9])" + escaped + "(?=$|[^A-Za-z0-9])", "i")
-                if (pattern.test(text)) {
-                    if (!found[units[i].id]) {
-                        found[units[i].id] = true
-                        count++
-                    }
-                    break
-                }
-            }
+            var escaped = units[i].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+            var pattern = new RegExp("(^|[^A-Za-z])" + escaped + "(?=$|[^A-Za-z])", "i")
+            if (pattern.test(text)) return true
         }
-        return count >= 2
+        return false
     }
     readonly property var targetOptions: {
         switch (convertCategory.currentIndex) {
@@ -397,6 +404,7 @@ PanelWindow {
         id: dictionaryProcess
         property string word: ""
         property string languageCode: "en"
+        property string resultLanguage: "English"
         command: ["curl", "--fail", "--silent", "--show-error", "--max-time", "12",
             "https://api.dictionaryapi.dev/api/v2/entries/" + languageCode + "/" + encodeURIComponent(word)]
         running: false
@@ -406,14 +414,14 @@ PanelWindow {
         onExited: function(exitCode, exitStatus) {
             root.searching = false
             if (exitCode !== 0) {
-                root.searchGoogle("translate", true, true)
+                root.trySecondDefinitionLanguage()
                 return
             }
             try {
                 var entries = JSON.parse(dictionaryOutput.text.trim())
                 var entry = entries && entries.length ? entries[0] : null
                 if (!entry || !entry.meanings || !entry.meanings.length) {
-                    root.searchGoogle("translate", true, true)
+                    root.trySecondDefinitionLanguage()
                     return
                 }
                 var phonetic = String(entry.phonetic || "")
@@ -444,7 +452,7 @@ PanelWindow {
                     })
                 }
                 if (!meanings.length) {
-                    root.searchGoogle("translate", true, true)
+                    root.trySecondDefinitionLanguage()
                     return
                 }
                 root.dictionaryApiResult = true
@@ -456,10 +464,18 @@ PanelWindow {
                 root.statusText = ""
                 root.googleResultTitle = String(entry.word || dictionaryProcess.word)
                 root.googleResultText = root.formatDefinitions(root.googleResultTitle, phonetic, meanings)
+                root.googleSearchTargetLanguage = dictionaryProcess.resultLanguage
+                var sourceUrl = ""
+                if (entry.sourceUrls && entry.sourceUrls.length)
+                    sourceUrl = String(entry.sourceUrls[0])
+                root.dictionarySourceUrl = sourceUrl
+                if (sourceUrl) root.lastGoogleUrl = sourceUrl
+                if (root.definitionSecondLanguageTried)
+                    root.statusText = "Definition found in " + dictionaryProcess.resultLanguage + "."
                 root.dictionaryMode = true
                 root.searching = false
             } catch (e) {
-                root.searchGoogle("translate", true, true)
+                root.trySecondDefinitionLanguage()
             }
         }
     }
@@ -484,6 +500,7 @@ PanelWindow {
         if (!root.visible || root.dictionaryMode) return
         Qt.callLater(function() {
             if (!root || !root.visible || root.dictionaryMode) return
+            if (!calcField || !calcField.visible || !calcField.enabled) return
             root.focusedInput = calcField
             calcField.forceActiveFocus()
             calcField.cursorPosition = calcField.text.length
@@ -499,12 +516,6 @@ PanelWindow {
     function handleShortcut(event) {
         if (event.key === Qt.Key_Escape) {
             root.close()
-            event.accepted = true
-        } else if (event.key === Qt.Key_D && (event.modifiers & Qt.ControlModifier)) {
-            root.dictionaryMode = false
-            root.colorResult = false
-            root.statusText = ""
-            Qt.callLater(function() { calcField.forceActiveFocus() })
             event.accepted = true
         }
     }
@@ -543,11 +554,14 @@ PanelWindow {
     }
 
     function showDetectedColor() {
-        var found = findColorInText(expression)
+        var searchText = String(expression || "").trim()
+        if (searchText.charAt(0) !== "#") searchText = "#" + searchText
+        var found = findColorInText(searchText)
         if (!found) {
             colorResult = false
             weatherResult = false
             dictionaryApiResult = false
+            dictionarySourceUrl = ""
             dictionaryMode = true
             googleResultTitle = "Color"
             googleResultText = ""
@@ -558,6 +572,7 @@ PanelWindow {
         colorResult = true
         weatherResult = false
         dictionaryApiResult = false
+        dictionarySourceUrl = ""
         definitionRequested = false
         translationRequested = false
         dictionaryMode = true
@@ -609,6 +624,7 @@ PanelWindow {
         var text = value
         weatherResult = false
         dictionaryApiResult = false
+        dictionarySourceUrl = ""
         dictionaryMeanings = []
         dictionaryPhonetic = ""
         if (kind === "translate") {
@@ -675,6 +691,7 @@ PanelWindow {
         weatherResult = true
         colorResult = false
         dictionaryApiResult = false
+        dictionarySourceUrl = ""
         definitionRequested = false
         translationRequested = false
         weatherProcess.location = place
@@ -689,13 +706,108 @@ PanelWindow {
         weatherProcess.running = true
     }
 
-    function openWebSearch() {
+    function openGoogleQuery(query) {
+        root.service.openUrlAndFocusBrowser("https://www.google.com/search?q=" + encodeURIComponent(query).replace(/%20/g, "+"))
+        root.close()
+    }
+
+    function openWebSearch(suffix) {
         var query = expression.trim()
         if (!query) {
             statusText = "Enter text to search."
             return
         }
-        Qt.openUrlExternally("https://www.google.com/search?q=" + encodeURIComponent(query).replace(/%20/g, "+"))
+        if (suffix) query = query + " " + suffix
+        openGoogleQuery(query)
+    }
+
+    function openWebConversion() {
+        var value = expression.trim()
+        if (!value) {
+            statusText = "Enter a word or value to search."
+            return
+        }
+        var target = convertCategory.currentIndex === 4
+            ? customTarget.text.trim() : targetSelect.currentText
+        if (!target) {
+            statusText = "Enter a custom unit, currency, or target."
+            return
+        }
+        openGoogleQuery("convert " + value + " to " + target)
+    }
+
+    function searchDefinition() {
+        if (dictionaryProcess.running || googleSearchProcess.running || weatherProcess.running) {
+            statusText = "Wait for the current search to finish."
+            return
+        }
+        var value = expression.trim()
+        if (!value) {
+            statusText = "Enter a word to define."
+            return
+        }
+
+        colorResult = false
+        weatherResult = false
+        dictionaryApiResult = false
+        dictionarySourceUrl = ""
+        dictionaryMeanings = []
+        dictionaryPhonetic = ""
+        definitionRequested = true
+        translationRequested = false
+        dictionaryMode = true
+        googleSearchSourceLanguage = languageFrom.currentText
+        googleSearchTargetLanguage = languageFrom.currentText
+        definitionSecondLanguageTried = false
+        lastGoogleQuery = ""
+        lastGoogleUrl = ""
+        googleResultTitle = ""
+        googleResultText = ""
+        statusText = "Looking up the definition…"
+        searching = true
+        dictionaryProcess.word = value
+        dictionaryProcess.resultLanguage = languageFrom.currentText
+        dictionaryProcess.languageCode = dictionaryLanguageCode(languageFrom.currentText)
+        dictionaryProcess.running = true
+    }
+
+    function trySecondDefinitionLanguage() {
+        if (!root.visible || !root.definitionRequested) return
+        if (!definitionSecondLanguageTried && languageSelect.currentText !== languageFrom.currentText) {
+            definitionSecondLanguageTried = true
+            dictionaryProcess.resultLanguage = languageSelect.currentText
+            dictionaryProcess.languageCode = dictionaryLanguageCode(languageSelect.currentText)
+            statusText = "No entry in " + languageFrom.currentText + "; trying " + languageSelect.currentText + "…"
+            searching = true
+            dictionaryProcess.running = true
+            return
+        }
+        showDefinitionFallback()
+    }
+
+    function showDefinitionFallback() {
+        if (!root.visible || !root.definitionRequested) return
+        dictionaryApiResult = false
+        dictionarySourceUrl = ""
+        dictionaryMeanings = []
+        dictionaryPhonetic = ""
+        googleResultTitle = expression.trim()
+        googleResultText = ""
+        statusText = definitionSecondLanguageTried
+            ? "No dictionary entry was found in " + languageFrom.currentText + " or " + languageSelect.currentText + "."
+            : "No dictionary entry was found for this word in " + languageFrom.currentText + "."
+        searching = false
+    }
+
+    function openGoogleTranslation() {
+        var value = expression.trim()
+        if (!value) return
+        var sourceCode = dictionaryLanguageCode(languageFrom.currentText)
+        var targetCode = dictionaryLanguageCode(languageSelect.currentText)
+        var url = "https://translate.google.com/?sl=" + encodeURIComponent(sourceCode) +
+            "&tl=" + encodeURIComponent(targetCode) + "&text=" +
+            encodeURIComponent(value) + "&op=translate"
+        root.service.openUrlAndFocusBrowser(url)
         root.close()
     }
 
@@ -749,10 +861,7 @@ PanelWindow {
             HoverHandler {
                 id: cardHover
                 onHoveredChanged: {
-                    if (hovered && root.focusSearchBoxOnPointerHover) {
-                        root.focusSearchBoxOnPointerHover = false
-                        root.focusSearchBox()
-                    } else if (!hovered && !root.comboPopupOpen) {
+                    if (!hovered && !root.comboPopupOpen) {
                         root.releaseKeyboardFocus()
                     }
                 }
@@ -796,6 +905,7 @@ PanelWindow {
                             root.lastGoogleUrl = ""
                             root.googleResultTitle = ""
                             root.googleResultText = ""
+                            root.dictionarySourceUrl = ""
                             root.colorResult = false
                             Qt.callLater(function() {
                                 root.focusSearchBox()
@@ -884,20 +994,6 @@ PanelWindow {
                             onActiveFocusChanged: root.setInputFocus(languageSelect, activeFocus)
                         }
                         ShellButton {
-                            id: sameLanguageButton
-                            focusPolicy: Qt.NoFocus
-                            Layout.preferredWidth: 24
-                            implicitHeight: 22
-                            font.pixelSize: 16
-                            text: "="
-                            onClicked: languageSelect.currentIndex = languageFrom.currentIndex
-                            ShellToolTip {
-                                parent: sameLanguageButton
-                                visible: sameLanguageButton.hovered
-                                text: "Use the same language for both options"
-                            }
-                        }
-                        ShellButton {
                             id: swapLanguagesButton
                             focusPolicy: Qt.NoFocus
                             Layout.preferredWidth: 28
@@ -948,7 +1044,7 @@ PanelWindow {
                             Layout.fillWidth: true
                             visible: convertCategory.currentIndex === 4
                             placeholderText: "Enter target unit or currency"
-                            onAccepted: root.searchGoogle("convert")
+                            onAccepted: root.openWebConversion()
                             onActiveFocusChanged: root.setInputFocus(customTarget, activeFocus)
                         }
                     }
@@ -956,11 +1052,12 @@ PanelWindow {
                     RowLayout {
                         visible: !root.dictionaryMode
                         Layout.fillWidth: true
-                        spacing: 8 * root.widthScale
+                        spacing: 2
                         ShellButton {
-                            id: translateButton
+                            id: searchButton
                             focusPolicy: Qt.NoFocus
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             implicitHeight: 25
                             font.pixelSize: 9
                             text: "S̲earch"
@@ -970,41 +1067,76 @@ PanelWindow {
                             accent: true
                             darkBorder: true
                             onClicked: root.openWebSearch()
+                            ShellToolTip {
+                                parent: searchButton
+                                visible: searchButton.hovered
+                                text: "Open a Google search in the browser (Ctrl+S)."
+                            }
                         }
                         ShellButton {
+                            id: defineButton
                             focusPolicy: Qt.NoFocus
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             implicitHeight: 25
                             font.pixelSize: 9
-                            text: "T̲ranslate"
+                            text: "D̲efine"
                             leftPadding: 3
                             rightPadding: 3
                             enabled: root.expression.trim().length > 0
                             accent: true
                             darkBorder: true
-                            onClicked: root.searchGoogle("translate")
+                            onClicked: root.searchDefinition()
+                            ShellToolTip {
+                                parent: defineButton
+                                visible: defineButton.hovered
+                                text: "Define the text in the selected source language (Ctrl+D)."
+                            }
+                        }
+                        ShellButton {
+                            id: translateButton
+                            focusPolicy: Qt.NoFocus
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            implicitHeight: 25
+                            font.pixelSize: 9
+                            text: "T̲ranslate"
+                            leftPadding: 3
+                            rightPadding: 3
+                            enabled: root.expression.trim().length > 0 &&
+                                languageFrom.currentText !== languageSelect.currentText
+                            accent: true
+                            darkBorder: true
+                            onClicked: root.openGoogleTranslation()
                             ShellToolTip {
                                 parent: translateButton
                                 visible: translateButton.hovered
-                                text: "English to English shows a definition."
+                                text: "Open this translation in Google Translate (Ctrl+T)."
                             }
                         }
                         ShellButton {
                             focusPolicy: Qt.NoFocus
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             implicitHeight: 25
                             font.pixelSize: 9
                             text: "Co̲nvert"
                             leftPadding: 3
                             rightPadding: 3
-                            enabled: root.hasTwoUniversalUnits(root.expression)
+                            enabled: root.hasUniversalUnit(root.expression)
                             accent: true
                             darkBorder: true
-                            onClicked: root.searchGoogle("convert")
+                            onClicked: root.openWebConversion()
+                            ShellToolTip {
+                                parent: parent
+                                visible: parent.hovered
+                                text: "Open this conversion in the browser (Ctrl+O)."
+                            }
                         }
                         ShellButton {
                             focusPolicy: Qt.NoFocus
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             implicitHeight: 25
                             font.pixelSize: 9
                             text: "P̲rice"
@@ -1013,11 +1145,17 @@ PanelWindow {
                             enabled: root.expression.trim().length > 0
                             accent: true
                             darkBorder: true
-                            onClicked: root.searchGoogle("price")
+                            onClicked: root.openWebSearch("current price")
+                            ShellToolTip {
+                                parent: parent
+                                visible: parent.hovered
+                                text: "Open the current price search in the browser (Ctrl+P)."
+                            }
                         }
                         ShellButton {
                             focusPolicy: Qt.NoFocus
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             implicitHeight: 25
                             font.pixelSize: 9
                             text: "W̲eather"
@@ -1027,14 +1165,20 @@ PanelWindow {
                             accent: true
                             darkBorder: true
                             onClicked: root.searchWeather()
+                            ShellToolTip {
+                                parent: parent
+                                visible: parent.hovered
+                                text: "Show weather (Ctrl+W)."
+                            }
                         }
                         ShellButton {
                             id: colorButton
                             focusPolicy: Qt.NoFocus
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             implicitHeight: 25
                             font.pixelSize: 9
-                            text: "Co̲lor"
+                            text: "Col̲or"
                             enabled: root.expression.trim().length > 0
                             accent: true
                             darkBorder: true
@@ -1042,7 +1186,7 @@ PanelWindow {
                             ShellToolTip {
                                 parent: colorButton
                                 visible: colorButton.hovered
-                                text: "Show detected color (Ctrl+L)"
+                                text: "Show detected color (Ctrl+L)."
                             }
                         }
                     }
@@ -1225,6 +1369,20 @@ PanelWindow {
                                     target: definitionScrollView.contentItem
                                 }
                             }
+                            ShellButton {
+                                font.pixelSize: 10
+                                focusPolicy: Qt.NoFocus
+                                visible: root.dictionaryApiResult && root.dictionarySourceUrl.length > 0
+                                Layout.alignment: Qt.AlignRight
+                                implicitHeight: 24
+                                text: "Source"
+                                onClicked: root.service.openUrlAndFocusBrowser(root.dictionarySourceUrl)
+                                ShellToolTip {
+                                    parent: parent
+                                    visible: parent.hovered
+                                    text: root.dictionarySourceUrl
+                                }
+                            }
 
                             Item {
                                 visible: root.googleResultText.length > 0 && !root.weatherResult && !root.dictionaryApiResult
@@ -1288,7 +1446,7 @@ PanelWindow {
                                 Layout.alignment: Qt.AlignRight
                                 implicitHeight: 24
                                 text: "Show map"
-                                onClicked: Qt.openUrlExternally(
+                                onClicked: root.service.openUrlAndFocusBrowser(
                                     "https://www.google.com/maps/search/?api=1&query=" +
                                     encodeURIComponent(weatherProcess.imageLocation).replace(/%20/g, "+"))
                             }
@@ -1300,7 +1458,7 @@ PanelWindow {
                         Layout.fillWidth: true
                         columns: 4
                         rowSpacing: 4
-                        columnSpacing: 4 * root.widthScale
+                        columnSpacing: 6 * root.widthScale
 
                         Repeater {
                             model: [

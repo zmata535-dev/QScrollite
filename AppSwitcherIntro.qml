@@ -29,6 +29,7 @@ PanelWindow {
     // t = 0: Fake top bar (bottom-row on left, top-row clock center + icons right) + bottom dock (middle strip)
     // t = 1: Unified AppSwitcher layout at bottom-center
     property real morphProgress: 0
+    property real appListSlideProgress: 1
     property real overlayOpacity: 1
     property var now: new Date()
 
@@ -66,7 +67,16 @@ PanelWindow {
             easing.type: Easing.InOutCubic
         }
 
-        PauseAnimation { duration: 550 }
+        PauseAnimation { duration: 350 }
+
+        NumberAnimation {
+            target: introWindow
+            property: "appListSlideProgress"
+            from: 1
+            to: 0
+            duration: 380
+            easing.type: Easing.InCubic
+        }
 
         ScriptAction {
             script: introWindow.handoff()
@@ -240,115 +250,124 @@ PanelWindow {
             color: "#070b12"
             clip: true
 
-            Row {
+            // Fixed fake app-grid button stays in place while the list enters.
+            Rectangle {
+                id: fakeAppsGrid
+                x: 6
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
-                anchors.leftMargin: 6
-                spacing: 6
-
-                // App menu launcher icon
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 34; height: 34; radius: 8
-                    color: "#18202d"
-                    border.color: "#2a364a"
-                    border.width: 1
-                    Grid {
-                        anchors.centerIn: parent
-                        columns: 2
-                        spacing: 3
-                        Repeater {
-                            model: 4
-                            Rectangle { width: 5; height: 5; radius: 1; color: "#abc7ff" }
-                        }
+                width: 34
+                height: 34
+                radius: 8
+                color: "#18202d"
+                border.color: "#2a364a"
+                border.width: 1
+                Grid {
+                    anchors.centerIn: parent
+                    columns: 2
+                    spacing: 3
+                    Repeater {
+                        model: 4
+                        Rectangle { width: 5; height: 5; radius: 1; color: "#abc7ff" }
                     }
                 }
+            }
 
-                // Part 1: Fake pinned apps (not running)
-                Repeater {
-                    model: ["#7aa2f7", "#9ece6a", "#bb9af7"]
-                    delegate: Rectangle {
-                        required property string modelData
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 32; height: 32; radius: 9
-                        color: "#141b28"
-                        border.color: "#263246"
-                        border.width: 1
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 16; height: 16; radius: 4
-                            color: modelData
-                            opacity: 0.85
-                        }
-                    }
-                }
+            Item {
+                id: appListViewport
+                x: 46
+                y: 0
+                width: Math.max(0, parent.width - x)
+                height: parent.height
+                clip: true
 
-                // Vertical separator between pinned apps and workspaces
-                Rectangle {
+                Row {
+                    id: appListRow
+                    x: -(1 - introWindow.appListSlideProgress) * Math.min(width, appListViewport.width)
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 1
-                    height: 32
-                    color: "#263246"
-                }
+                    spacing: 6
 
-                // Part 2: Fake workspace pill groups with open apps
-                Repeater {
-                    model: [
-                        { label: "1", apps: [
-                            { color: "#7dcfff", focused: true },
-                            { color: "#e0af68", focused: false }
-                        ]},
-                        { label: "2", apps: [
-                            { color: "#f7768e", focused: false },
-                            { color: "#89b4fa", focused: false }
-                        ]}
-                    ]
-                    delegate: Rectangle {
-                        required property var modelData
-                        anchors.verticalCenter: parent.verticalCenter
-                        radius: 10
-                        color: "#0d121c"
-                        implicitWidth: wsRow.implicitWidth + 10
-                        implicitHeight: 38
-
-                        Row {
-                            id: wsRow
-                            anchors.centerIn: parent
-                            spacing: 6
-
+                    Repeater {
+                        model: ["#7aa2f7", "#9ece6a", "#bb9af7"]
+                        delegate: Rectangle {
+                            required property string modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 32; height: 32; radius: 9
+                            color: "#141b28"
+                            border.color: "#263246"
+                            border.width: 1
                             Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 18
-                                height: 26
-                                radius: 6
-                                color: "#1c2536"
-                                border.color: "#2e3e57"
-                                border.width: 1
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: modelData.label
-                                    color: "#abc7ff"
-                                    font.family: "JetBrainsMono Nerd Font Mono"
-                                    font.weight: Font.Light
-                                    font.pixelSize: 10
-                                }
+                                anchors.centerIn: parent
+                                width: 16; height: 16; radius: 4
+                                color: modelData
+                                opacity: 0.85
                             }
+                        }
+                    }
 
-                            Repeater {
-                                model: modelData.apps
-                                delegate: Rectangle {
-                                    required property var modelData
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 1
+                        height: 32
+                        color: "#263246"
+                    }
+
+                    Repeater {
+                        model: [
+                            { label: "1", apps: [
+                                { color: "#7dcfff", focused: true },
+                                { color: "#e0af68", focused: false }
+                            ]},
+                            { label: "2", apps: [
+                                { color: "#f7768e", focused: false },
+                                { color: "#89b4fa", focused: false }
+                            ]}
+                        ]
+                        delegate: Rectangle {
+                            required property var modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            radius: 10
+                            color: "#0d121c"
+                            implicitWidth: wsRow.implicitWidth + 10
+                            implicitHeight: 38
+
+                            Row {
+                                id: wsRow
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                Rectangle {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 32; height: 32; radius: 9
-                                    color: modelData.focused ? "#792c5568" : "#141b28"
-                                    border.color: modelData.focused ? "#3b4a63" : "#263246"
+                                    width: 18
+                                    height: 26
+                                    radius: 6
+                                    color: "#1c2536"
+                                    border.color: "#2e3e57"
                                     border.width: 1
-                                    Rectangle {
+                                    Text {
                                         anchors.centerIn: parent
-                                        width: 16; height: 16; radius: 4
-                                        color: modelData.color
-                                        opacity: 0.85
+                                        text: modelData.label
+                                        color: "#abc7ff"
+                                        font.family: "JetBrainsMono Nerd Font Mono"
+                                        font.weight: Font.Light
+                                        font.pixelSize: 10
+                                    }
+                                }
+
+                                Repeater {
+                                    model: modelData.apps
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 32; height: 32; radius: 9
+                                        color: modelData.focused ? "#792c5568" : "#141b28"
+                                        border.color: modelData.focused ? "#3b4a63" : "#263246"
+                                        border.width: 1
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            width: 16; height: 16; radius: 4
+                                            color: modelData.color
+                                            opacity: 0.85
+                                        }
                                     }
                                 }
                             }
