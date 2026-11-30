@@ -19,6 +19,7 @@ defaults = {
     "compactClockOnMediaPlaying": False,
     "clockCardEnabled": True,
     "dimDisplayEnabled": True,
+    "useNativeIdleMonitor": False,
     "clockTimeout": 9,
     "dimTimeout": 15,
     "displayOffTimeout": 21,
@@ -53,7 +54,24 @@ try:
 except (OSError, json.JSONDecodeError):
     settings = defaults.copy()
 
-if len(sys.argv) == 13:
+if len(sys.argv) == 14:
+    keys = (
+        "compactClockTimeout",
+        "clockTimeout",
+        "dimTimeout",
+        "displayOffTimeout",
+        "lockTimeout",
+        "compactClockEnabled",
+        "clockCardEnabled",
+        "dimDisplayEnabled",
+        "clockTextColor",
+        "clockTextSize",
+        "compactClockTextSize",
+        "iconTheme",
+        "useNativeIdleMonitor",
+    )
+    settings.update(zip(keys, sys.argv[1:]))
+elif len(sys.argv) == 13:
     keys = (
         "compactClockTimeout",
         "clockTimeout",
@@ -135,6 +153,7 @@ compact_clock_enabled = boolean_setting("compactClockEnabled")
 compact_clock_on_media_playing = boolean_setting("compactClockOnMediaPlaying")
 clock_card_enabled = boolean_setting("clockCardEnabled")
 dim_display_enabled = boolean_setting("dimDisplayEnabled")
+use_native_idle_monitor = boolean_setting("useNativeIdleMonitor")
 icon_theme = str(settings.get("iconTheme", defaults["iconTheme"])).strip()
 if not re.fullmatch(r"[A-Za-z0-9._ +()-]+", icon_theme):
     icon_theme = defaults["iconTheme"]
@@ -150,6 +169,7 @@ settings.update(
     compactClockOnMediaPlaying=compact_clock_on_media_playing,
     clockCardEnabled=clock_card_enabled,
     dimDisplayEnabled=dim_display_enabled,
+    useNativeIdleMonitor=use_native_idle_monitor,
     clockTextColor=clock_color,
     iconTheme=icon_theme,
     clockTextSize=clock_size,
@@ -263,13 +283,14 @@ try:
         if still_running.returncode != 0:
             break
         time.sleep(0.1)
-    subprocess.Popen(
-        ["hypridle"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    if not use_native_idle_monitor:
+        subprocess.Popen(
+            ["hypridle"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
     if not dim_display_enabled:
         subprocess.run(["brightnessctl", "-r"], check=False)
 except FileNotFoundError:

@@ -11,6 +11,7 @@ ShellRoot {
     property bool switcherIntroActive: true
 
     function ensureHypridleForQuickShellIdleCallbacks() {
+        if (switcherService.useNativeIdleMonitor) return;
         var signature = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE");
         var desktop = (Quickshell.env("XDG_CURRENT_DESKTOP") || "").toString().toLowerCase();
         if ((!signature || signature === "") && desktop.indexOf("hyprland") === -1) return;

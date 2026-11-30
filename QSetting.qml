@@ -314,6 +314,15 @@ font.pixelSize: 17
                     rowSpacing: 4
 
                     ShellCheckBox {
+                        Layout.columnSpan: 2
+                        Layout.fillWidth: true
+                        font.pixelSize: 10
+                        text: "Use native IdleMonitor (disable hypridle)"
+                        checked: root.service.useNativeIdleMonitor
+                        onToggled: root.service.useNativeIdleMonitor = checked
+                    }
+
+                    ShellCheckBox {
                         Layout.fillWidth: true
                         font.pixelSize: 10
                         text: "Compact clock on idle"

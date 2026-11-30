@@ -97,6 +97,9 @@ QtObject {
     property alias compactClockOnMediaPlaying: idleSettings.compactClockOnMediaPlaying
     property alias clockCardEnabled: idleSettings.clockCardEnabled
     property alias dimDisplayEnabled: idleSettings.dimDisplayEnabled
+    property alias useNativeIdleMonitor: idleSettings.useNativeIdleMonitor
+    property bool nativeDisplayDimmed: false
+    property bool nativeDisplayOff: false
     onCompactClockEnabledChanged: {
         if (!compactClockEnabled) {
             compactClockOpenTimer.stop();
@@ -180,9 +183,94 @@ QtObject {
         }
     }
 
+    property var nativeCompactClockIdleMonitor: IdleMonitor {
+        enabled: service.useNativeIdleMonitor && service.compactClockEnabled
+        timeout: Math.max(1, Number(service.compactClockTimeout) || 3)
+        respectInhibitors: true
+        onIsIdleChanged: {
+            if (!service.useNativeIdleMonitor || !service.compactClockEnabled) return
+            if (isIdle) {
+                if (!service.idleConfigOpen && !service.clockOpen &&
+                        !(service.compactClockOnMediaPlaying && service.hasPlayingMedia()))
+                    service.requestCompactClock()
+            } else {
+                service.closeClockOnActivity()
+            }
+        }
+    }
+
+    property var nativeClockCardIdleMonitor: IdleMonitor {
+        enabled: service.useNativeIdleMonitor && service.clockCardEnabled
+        timeout: Math.max(1, Number(service.idleClockTimeout) || 9)
+        respectInhibitors: true
+        onIsIdleChanged: {
+            if (!service.useNativeIdleMonitor || !service.clockCardEnabled) return
+            if (isIdle) {
+                if (!service.idleConfigOpen && !service.clockOpen &&
+                        !(service.compactClockOnMediaPlaying && service.hasPlayingMedia()))
+                    service.openClock()
+            } else {
+                service.closeClockOnActivity()
+            }
+        }
+    }
+
+    property var nativeDimIdleMonitor: IdleMonitor {
+        enabled: service.useNativeIdleMonitor && service.dimDisplayEnabled
+        timeout: Math.max(1, Number(service.idleDimTimeout) || 15)
+        respectInhibitors: true
+        onIsIdleChanged: {
+            if (!service.useNativeIdleMonitor) return
+            if (isIdle) {
+                if (service.dimDisplayEnabled && !service.hasPlayingMedia()) {
+                    service.nativeDisplayDimmed = true
+                    Quickshell.execDetached(["brightnessctl", "-s", "set", "10%"])
+                }
+            } else if (service.nativeDisplayDimmed) {
+                service.nativeDisplayDimmed = false
+                Quickshell.execDetached(["brightnessctl", "-r"])
+            }
+        }
+    }
+
+    property var nativeDisplayOffIdleMonitor: IdleMonitor {
+        enabled: service.useNativeIdleMonitor
+        timeout: Math.max(1, Number(service.idleDisplayOffTimeout) || 21)
+        respectInhibitors: true
+        onIsIdleChanged: {
+            if (!service.useNativeIdleMonitor) return
+            if (isIdle) {
+                if (!service.hasPlayingMedia()) {
+                    service.nativeDisplayOff = true
+                    Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"disable\" })"])
+                }
+            } else if (service.nativeDisplayOff) {
+                service.nativeDisplayOff = false
+                Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"enable\" })"])
+            }
+        }
+    }
+
+    property var nativeLockIdleMonitor: IdleMonitor {
+        enabled: service.useNativeIdleMonitor
+        timeout: Math.max(1, Number(service.idleLockTimeout) || 26)
+        respectInhibitors: true
+        onIsIdleChanged: {
+            if (!service.useNativeIdleMonitor) return
+            if (isIdle && !service.hasPlayingMedia()) {
+                Quickshell.execDetached(["bash", "-c", "pidof hyprlock >/dev/null || exec hyprlock"])
+            }
+        }
+    }
+
     property var idleSettingsFile: FileView {
         id: idleSettingsFile
         path: (Quickshell.env("HOME") || "") + "/.config/quickshell/idle-settings.json"
+        onLoaded: {
+            if (service.useNativeIdleMonitor) {
+                Quickshell.execDetached(["pkill", "-x", "hypridle"])
+            }
+        }
         onAdapterUpdated: {
             writeAdapter();
             service.idleApplyStatus = "Pending changes — press Apply";
@@ -200,6 +288,7 @@ QtObject {
             property bool compactClockOnMediaPlaying: false
             property bool clockCardEnabled: true
             property bool dimDisplayEnabled: true
+            property bool useNativeIdleMonitor: false
             property int dimTimeout: 15
             property int displayOffTimeout: 21
             property int lockTimeout: 26
@@ -526,8 +615,9 @@ QtObject {
     property var wallpaperSelectorConnections: Connections {
         target: service.wallpaperService
         function onSelectorOpenChanged() {
-            if (service.wallpaperService && service.wallpaperService.selectorOpen)
-                service.cancelCompactClockForAppPanels()
+            // Disabled for test: keep CompactClock open when WallpaperSelector opens
+            // if (service.wallpaperService && service.wallpaperService.selectorOpen)
+            //     service.cancelCompactClockForAppPanels()
         }
     }
 
@@ -1084,7 +1174,7 @@ QtObject {
     }
 
     function openSwitcher() {
-        cancelCompactClockForAppPanels();
+        // cancelCompactClockForAppPanels();
         appSwitcherHovered = false;
         appSwitcherClosePending = false;
         detectCompositor();
@@ -1725,9 +1815,9 @@ QtObject {
     }
 
     function suspendClocksForCalendar() {
-        compactClockOpenTimer.stop();
-        compactClockPending = false;
-        closeCompactClock();
+        // compactClockOpenTimer.stop();
+        // compactClockPending = false;
+        // closeCompactClock();
         clockOpenTimer.stop();
         if (clockOpen) requestClockClose();
     }
@@ -1755,9 +1845,9 @@ QtObject {
         if (!clockCardEnabled) return;
         if (compactClockOnMediaPlaying && hasPlayingMedia() && allowDuringPlayback !== true) return;
         clockOpenAllowedDuringPlayback = allowDuringPlayback === true;
-        compactClockOpenTimer.stop();
-        compactClockPending = false;
-        closeCompactClock(true);
+        // compactClockOpenTimer.stop();
+        // compactClockPending = false;
+        // closeCompactClock(true);
         clockCloseRequested = false;
         clockSlideCloseRequested = false;
         clockOpen = false;
@@ -1875,9 +1965,9 @@ QtObject {
 
     function openIdleConfig() {
         closeSwitcher();
-        compactClockOpenTimer.stop();
-        compactClockPending = false;
-        closeCompactClock();
+        // compactClockOpenTimer.stop();
+        // compactClockPending = false;
+        // closeCompactClock();
         clockOpenTimer.stop();
         if (clockOpen) requestClockClose();
         idleConfigOpen = true;
@@ -1901,7 +1991,8 @@ QtObject {
                 idleClockTextColor,
                 idleClockTextSize.toString(),
                 compactClockTextSize.toString(),
-                iconTheme
+                iconTheme,
+                useNativeIdleMonitor.toString()
             ]
         });
     }
@@ -1935,9 +2026,9 @@ QtObject {
 
     function toggleWallpaperSelector() {
         closeSwitcher();
-        compactClockOpenTimer.stop();
-        compactClockPending = false;
-        closeCompactClock();
+        // compactClockOpenTimer.stop();
+        // compactClockPending = false;
+        // closeCompactClock();
         wallpaperToggleTimer.restart();
     }
 
@@ -1952,7 +2043,7 @@ QtObject {
 
     function openAppMenu(initialText) {
         appMenuInitialText = String(initialText || "")
-        cancelCompactClockForAppPanels();
+        // cancelCompactClockForAppPanels();
         closeSwitcher(true);
         raiseCardModule("appmenu");
         if (appMenuInitialText.length > 0) {
@@ -1976,7 +2067,7 @@ QtObject {
     }
 
     function openGDictCalc(query) {
-        cancelCompactClockForAppPanels();
+        // cancelCompactClockForAppPanels();
         closeSwitcher(true);
         raiseCardModule("gdictcalc");
         gDictCalcInitialQuery = String(query || "");
@@ -2015,7 +2106,7 @@ QtObject {
     }
 
     function openClipboardManager() {
-        cancelCompactClockForAppPanels();
+        // cancelCompactClockForAppPanels();
         closeSwitcher(true);
         appMenuTimer.stop();
         appMenuPending = false;
@@ -2032,7 +2123,7 @@ QtObject {
     }
 
     function openQTextPicker() {
-        cancelCompactClockForAppPanels();
+        // cancelCompactClockForAppPanels();
         closeSwitcher(true);
         appMenuTimer.stop();
         appMenuPending = false;
