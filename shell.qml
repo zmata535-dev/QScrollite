@@ -83,17 +83,21 @@ ShellRoot {
         }
     }
 
-    PolkitAgent {
-        id: polkitAgent
-        onIsRegisteredChanged: console.log("[PolkitAgent] Registered:", isRegistered)
-        onAuthenticationRequestStarted: console.log("[PolkitAgent] Request started. Action:", flow ? flow.actionId : "")
+    LazyLoader {
+        id: polkitAgentLoader
+        active: !switcherService.compactClockOpen
+
+        PolkitAgent {
+            onIsRegisteredChanged: console.log("[PolkitAgent] Registered:", isRegistered)
+            onAuthenticationRequestStarted: console.log("[PolkitAgent] Request started. Action:", flow ? flow.actionId : "")
+        }
     }
 
     LazyLoader {
-        active: polkitAgent.isActive && polkitAgent.flow !== null
+        active: polkitAgentLoader.item !== null && polkitAgentLoader.item.isActive && polkitAgentLoader.item.flow !== null
 
         PolkitDialog {
-            agent: polkitAgent
+            agent: polkitAgentLoader.item
         }
     }
 
@@ -265,6 +269,7 @@ ShellRoot {
     HotCornerService {
         id: hotCornerService
         switcherService: switcherService
+        enabled: !switcherService.compactClockOpen
     }
 
     Variants {
@@ -295,31 +300,37 @@ ShellRoot {
         }
     }
 
-    Variants {
-        model: Quickshell.screens
-        HotCornerBottomRight {
-            service: hotCornerService
-        }
-    }
+    LazyLoader {
+        active: !switcherService.compactClockOpen
 
-    Variants {
-        model: Quickshell.screens
-        HotCornerBottomLeft {
-            service: hotCornerService
-        }
-    }
+        Item {
+            Variants {
+                model: Quickshell.screens
+                HotCornerBottomRight {
+                    service: hotCornerService
+                }
+            }
 
-    Variants {
-        model: Quickshell.screens
-        HotCornerTopRight {
-            service: hotCornerService
-        }
-    }
+            Variants {
+                model: Quickshell.screens
+                HotCornerBottomLeft {
+                    service: hotCornerService
+                }
+            }
 
-    Variants {
-        model: Quickshell.screens
-        HotCornerTopLeft {
-            service: hotCornerService
+            Variants {
+                model: Quickshell.screens
+                HotCornerTopRight {
+                    service: hotCornerService
+                }
+            }
+
+            Variants {
+                model: Quickshell.screens
+                HotCornerTopLeft {
+                    service: hotCornerService
+                }
+            }
         }
     }
 
@@ -645,15 +656,17 @@ ShellRoot {
         target: "polkit"
 
         function status(): string {
+            var agent = polkitAgentLoader.item;
             return JSON.stringify({
-                registered: polkitAgent.isRegistered,
-                active: polkitAgent.isActive
+                registered: agent ? agent.isRegistered : false,
+                active: agent ? agent.isActive : false
             }, null, 2);
         }
 
         function cancel(): void {
-            if (polkitAgent.flow) {
-                polkitAgent.flow.cancelAuthenticationRequest();
+            var agent = polkitAgentLoader.item;
+            if (agent && agent.flow) {
+                agent.flow.cancelAuthenticationRequest();
             }
         }
     }
