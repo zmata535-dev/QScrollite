@@ -47,6 +47,7 @@ QtObject {
         moveCardsRightRequested()
     }
     property string gDictCalcInitialQuery: ""
+    property string gDictCalcSavedExpression: ""
     property bool qSysMonOpen: false
     property bool qNoteOpen: false
     property string pendingClipboardNoteText: ""
@@ -1979,6 +1980,7 @@ QtObject {
         closeSwitcher(true);
         raiseCardModule("gdictcalc");
         gDictCalcInitialQuery = String(query || "");
+        if (query) gDictCalcSavedExpression = gDictCalcInitialQuery;
         appMenuTimer.stop();
         appMenuPending = false;
         appMenuOpen = false;

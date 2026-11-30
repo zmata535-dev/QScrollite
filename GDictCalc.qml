@@ -223,7 +223,8 @@ PanelWindow {
     property bool dictionaryMode: false
     property bool definitionRequested: false
     property bool translationRequested: false
-    property string expression: String(service.gDictCalcInitialQuery || "")
+    property string expression: service.gDictCalcSavedExpression
+    onExpressionChanged: service.gDictCalcSavedExpression = expression
     property string statusText: ""
     property string lastGoogleQuery: ""
     property string lastGoogleUrl: ""
