@@ -1,3 +1,30 @@
+.pragma library
+
+var DEG_TO_RAD = Math.PI / 180
+var RAD_TO_DEG = 180 / Math.PI
+var LEXER = /\s*(?:((?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?)|([a-zA-Z]+)|(\*\*|[+\-*/^(),!]))/gy
+var TRAILING_WS = /^\s*$/
+
+var FUNCTIONS = {
+    sin:   function(a) { return Math.sin(a[0] * DEG_TO_RAD) },
+    cos:   function(a) { return Math.cos(a[0] * DEG_TO_RAD) },
+    tan:   function(a) { return Math.tan(a[0] * DEG_TO_RAD) },
+    asin:  function(a) { return Math.asin(a[0]) * RAD_TO_DEG },
+    acos:  function(a) { return Math.acos(a[0]) * RAD_TO_DEG },
+    atan:  function(a) { return Math.atan(a[0]) * RAD_TO_DEG },
+    sqrt:  function(a) { return Math.sqrt(a[0]) },
+    cbrt:  function(a) { return Math.cbrt(a[0]) },
+    abs:   function(a) { return Math.abs(a[0]) },
+    ln:    function(a) { return Math.log(a[0]) },
+    log:   function(a) { return Math.log10(a[0]) },
+    exp:   function(a) { return Math.exp(a[0]) },
+    floor: function(a) { return Math.floor(a[0]) },
+    ceil:  function(a) { return Math.ceil(a[0]) },
+    round: function(a) { return Math.round(a[0]) },
+    min:   function(a) { return Math.min.apply(Math, a) },
+    max:   function(a) { return Math.max.apply(Math, a) }
+}
+
 function formatNumber(value) {
     if (!isFinite(value)) return ""
     if (Math.abs(value) < 1e-12) value = 0
@@ -7,30 +34,28 @@ function formatNumber(value) {
 function evaluate(input) {
     var source = String(input || "")
     var tokens = []
-    var lexer = /\s*(?:(\d+(?:\.\d*)?|\.\d+)(?:([eE][+\-]?\d+))?|([a-zA-Z]+)|(\*\*|[+\-*/^(),!]))/gy
     var position = 0
 
     while (position < source.length) {
-        lexer.lastIndex = position
-        var match = lexer.exec(source)
+        LEXER.lastIndex = position
+        var match = LEXER.exec(source)
         if (!match) {
-            if (/^\s*$/.test(source.slice(position))) break
+            if (TRAILING_WS.test(source.slice(position))) break
             return null
         }
-        position = lexer.lastIndex
-        if (match[1] !== undefined) tokens.push({ type: "number", value: match[1] + (match[2] || "") })
-        else if (match[3] !== undefined) tokens.push({ type: "name", value: match[3].toLowerCase() })
-        else tokens.push({ type: "symbol", value: match[4] })
+        position = LEXER.lastIndex
+        if (match[1] !== undefined) tokens.push({ type: "number", value: Number(match[1]) })
+        else if (match[2] !== undefined) tokens.push({ type: "name", value: match[2].toLowerCase() })
+        else tokens.push({ type: "symbol", value: match[3] })
     }
     if (!tokens.length) return null
 
     var index = 0
-    function peek(value) {
-        return index < tokens.length && tokens[index].value === value
-    }
-    function take() {
-        return tokens[index++]
-    }
+    var failed = false
+    function fail() { failed = true; return NaN }
+    function peek(value) { return !failed && index < tokens.length && tokens[index].value === value }
+    function take() { return tokens[index++] }
+
     function expression() {
         var value = product()
         while (peek("+") || peek("-")) {
@@ -42,10 +67,10 @@ function evaluate(input) {
     }
     function product() {
         var value = unary()
-        while (peek("*") || peek("/") ) {
+        while (peek("*") || peek("/")) {
             var op = take().value
             var rhs = unary()
-            if (op === "/" && rhs === 0) throw new Error("Division by zero")
+            if (op === "/" && rhs === 0) return fail()
             value = op === "*" ? value * rhs : value / rhs
         }
         return value
@@ -59,7 +84,9 @@ function evaluate(input) {
         var value = postfix()
         if (peek("^") || peek("**")) {
             take()
-            value = Math.pow(value, unary())
+            var exp = unary()
+            if (failed) return NaN
+            value = Math.pow(value, exp)
         }
         return value
     }
@@ -67,8 +94,7 @@ function evaluate(input) {
         var value = primary()
         while (peek("!")) {
             take()
-            if (value < 0 || value > 170 || Math.floor(value) !== value)
-                throw new Error("Factorial needs a whole number from 0 to 170")
+            if (value < 0 || value > 170 || Math.floor(value) !== value) return fail()
             var result = 1
             for (var i = 2; i <= value; i++) result *= i
             value = result
@@ -76,53 +102,29 @@ function evaluate(input) {
         return value
     }
     function primary() {
-        if (index >= tokens.length) throw new Error("Expected a value")
+        if (failed || index >= tokens.length) return fail()
         var token = take()
-        if (token.type === "number") return Number(token.value)
+        if (token.type === "number") return token.value
         if (token.value === "(") {
             var nested = expression()
-            if (!peek(")")) throw new Error("Missing closing parenthesis")
+            if (!peek(")")) return fail()
             take()
             return nested
         }
-        if (token.type !== "name") throw new Error("Expected a number or function")
+        if (token.type !== "name") return fail()
         if (token.value === "pi") return Math.PI
         if (token.value === "e") return Math.E
-        if (!peek("(")) throw new Error("Use a function like sin(30)")
+        var fn = FUNCTIONS[token.value]
+        if (!fn || !peek("(")) return fail()
         take()
         var args = [expression()]
         while (peek(",")) { take(); args.push(expression()) }
-        if (!peek(")")) throw new Error("Missing closing parenthesis")
+        if (!peek(")")) return fail()
         take()
-        var x = args[0]
-        var radians = x * Math.PI / 180
-        switch (token.value) {
-        case "sin": return Math.sin(radians)
-        case "cos": return Math.cos(radians)
-        case "tan": return Math.tan(radians)
-        case "asin": return Math.asin(x) * 180 / Math.PI
-        case "acos": return Math.acos(x) * 180 / Math.PI
-        case "atan": return Math.atan(x) * 180 / Math.PI
-        case "sqrt": return Math.sqrt(x)
-        case "cbrt": return Math.cbrt(x)
-        case "abs": return Math.abs(x)
-        case "ln": return Math.log(x)
-        case "log": return Math.log10(x)
-        case "exp": return Math.exp(x)
-        case "floor": return Math.floor(x)
-        case "ceil": return Math.ceil(x)
-        case "round": return Math.round(x)
-        case "min": return Math.min.apply(Math, args)
-        case "max": return Math.max.apply(Math, args)
-        default: throw new Error("Unknown function: " + token.value)
-        }
+        return fn(args)
     }
 
-    try {
-        var value = expression()
-        if (index !== tokens.length || !isFinite(value)) return null
-        return { value: formatNumber(value) }
-    } catch (e) {
-        return null
-    }
+    var value = expression()
+    if (failed || index !== tokens.length || !isFinite(value)) return null
+    return { value: formatNumber(value) }
 }

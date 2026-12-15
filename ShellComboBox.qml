@@ -8,9 +8,6 @@ ComboBox {
     font.weight: Font.Light
     font.pixelSize: 12
     implicitHeight: 26
-    palette.text: "#dce5f2"
-    palette.highlight: "#273650"
-    palette.highlightedText: "#f1f5f9"
 
     contentItem: Text {
         leftPadding: 9
@@ -39,7 +36,7 @@ ComboBox {
     }
 
     delegate: ItemDelegate {
-        width: root.width
+        width: ListView.view ? ListView.view.width : root.width - 8
         height: 28
         text: root.textAt(index)
         highlighted: root.highlightedIndex === index

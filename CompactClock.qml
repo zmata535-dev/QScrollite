@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.Mpris
@@ -8,6 +7,8 @@ PanelWindow {
     id: root
 
     required property var service
+    property var windowService: null
+    property bool raised: true
 
     screen: Quickshell.screens[0]
     visible: true
@@ -25,7 +26,7 @@ PanelWindow {
     }
 
     // Keep the compact row above the edge trigger so row controls receive input.
-    WlrLayershell.layer: service.raisedCardModule === "compactclock" ? WlrLayer.Overlay : WlrLayer.Top
+    WlrLayershell.layer: root.raised ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.namespace: "quickshell-compact-clock"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     exclusionMode: ExclusionMode.Ignore
@@ -36,10 +37,39 @@ PanelWindow {
         Region { item: notificationBadge }
     }
 
-    property var now: service.clockNow
-    property bool colonVisible: service.clockColonVisible
+    property var now: service.now
+    property bool colonVisible: service.colonVisible
     property real slideY: -18
     property string selectedPlayerName: ""
+    property bool pointerHidden: false
+    readonly property bool anyPointerInside: clockPointerMouse.containsMouse
+        || mediaControlsHover.hovered
+        || notificationBadgeMouse.containsMouse
+
+    Timer {
+        id: pointerHideTimer
+        interval: 800
+        repeat: false
+        onTriggered: {
+            if (root.anyPointerInside) root.pointerHidden = true
+        }
+    }
+
+    function onPointerActivity() {
+        pointerHidden = false
+        if (anyPointerInside) pointerHideTimer.restart()
+        else pointerHideTimer.stop()
+    }
+
+    onAnyPointerInsideChanged: {
+        if (anyPointerInside) {
+            pointerHidden = false
+            pointerHideTimer.restart()
+        } else {
+            pointerHideTimer.stop()
+            pointerHidden = false
+        }
+    }
     readonly property var mediaPlayers: Mpris.players.values
     readonly property var availableMediaPlayers: {
         var result = [];
@@ -69,9 +99,14 @@ PanelWindow {
         return name ? name.charAt(0).toUpperCase() : "?";
     }
 
-    Component.onDestruction: {
-        root.service.compactClockClockHovered = false
-        root.service.compactClockControlsHovered = false
+    readonly property string cachedYoutubeDesktopEntryId: {
+        try {
+            var entry = DesktopEntries.heuristicLookup("YouTube");
+            if (entry && root.windowService) return root.windowService.normalizedDesktopEntryId(entry.id);
+            if (entry && entry.id) return String(entry.id);
+        } catch (e) {
+        }
+        return "chrome-agimnkijcaahngcdmfeangaknmldooml-Default.desktop";
     }
 
     function cycleMediaPlayer() {
@@ -102,14 +137,17 @@ PanelWindow {
                 Quickshell.execDetached(["gtk-launch", webAppEntry]);
                 return;
             }
-            root.service.focusNotificationSender({ desktopEntry: "", appName: webApp });
+            if (root.windowService)
+                root.windowService.focusNotificationSender({ desktopEntry: "", appName: webApp });
             return;
         }
 
-        root.service.focusNotificationSender({
-            desktopEntry: String(player.desktopEntry || ""),
-            appName: String(player.identity || "")
-        });
+        if (root.windowService) {
+            root.windowService.focusNotificationSender({
+                desktopEntry: String(player.desktopEntry || ""),
+                appName: String(player.identity || "")
+            });
+        }
         if (player.canRaise)
             player.raise();
     }
@@ -137,12 +175,7 @@ PanelWindow {
     }
 
     function youtubeDesktopEntryId() {
-        try {
-            var entry = DesktopEntries.heuristicLookup("YouTube");
-            if (entry) return root.service.normalizedDesktopEntryId(entry.id);
-        } catch (e) {
-        }
-        return "chrome-agimnkijcaahngcdmfeangaknmldooml-Default.desktop";
+        return cachedYoutubeDesktopEntryId;
     }
 
     function youtubeWindowAppId() {
@@ -152,8 +185,9 @@ PanelWindow {
     }
 
     function focusPlayerWindow(player, webApp) {
-        var workspaces = root.service.workspaces || [];
-        var desktopEntry = root.service.normalizedDesktopEntryId(player.desktopEntry).toLowerCase();
+        if (!root.windowService) return false;
+        var workspaces = root.windowService.workspaces || [];
+        var desktopEntry = root.windowService.normalizedDesktopEntryId(player.desktopEntry).toLowerCase();
         var desktopApp = desktopEntry.replace(/\.desktop$/, "");
         var siteName = String(webApp || "").toLowerCase();
         var trackTitle = String(player.trackTitle || "").trim().toLowerCase();
@@ -171,8 +205,8 @@ PanelWindow {
                 var title = String(win.title || "").toLowerCase();
                 var windowEntry = "";
                 try {
-                    var entry = root.service.appEntryForWindow(win);
-                    if (entry) windowEntry = root.service.normalizedDesktopEntryId(entry.id).toLowerCase();
+                    var entry = root.windowService.appEntryForWindow(win);
+                    if (entry) windowEntry = root.windowService.normalizedDesktopEntryId(entry.id).toLowerCase();
                 } catch (e) {}
 
                 if (siteName) {
@@ -192,31 +226,25 @@ PanelWindow {
                     continue;
                 }
 
-                var normalizedAppId = root.service.normalizedDesktopEntryId(appId).toLowerCase();
+                var normalizedAppId = root.windowService.normalizedDesktopEntryId(appId).toLowerCase();
                 if ((desktopEntry && (windowEntry === desktopEntry || normalizedAppId === desktopEntry)) ||
                         (desktopApp && appId === desktopApp)) {
-                    root.service.focusWindow(win);
+                    root.windowService.focusWindow(win);
                     return true;
                 }
             }
         }
         if (siteMatch) {
-            root.service.focusWindow(siteMatch);
+            root.windowService.focusWindow(siteMatch);
             return true;
         }
         return false;
     }
 
-    function updateClockHover(hovered) {
-        root.service.compactClockClockHovered = hovered;
-        if (hovered) root.service.cancelCompactClockPointerExit();
-        else root.service.scheduleCompactClockPointerExit(240);
-    }
-
-    function updateControlsHover(hovered) {
-        root.service.compactClockControlsHovered = hovered;
-        if (hovered) root.service.cancelCompactClockPointerExit();
-        else root.service.scheduleCompactClockPointerExit(240);
+    function restartSlideIn() {
+        slideOut.stop();
+        root.slideY = -18;
+        slideIn.start();
     }
 
     NumberAnimation {
@@ -234,35 +262,31 @@ PanelWindow {
         target: root
         property: "slideY"
         from: root.slideY
-        to: root.service.compactClockCloseToCenter
+        to: root.service.closeToCenter
             ? Math.max(8, (root.height - compactCard.height) / 2)
             : -18
-        duration: root.service.compactClockCloseToCenter ? 400 : 240
+        duration: root.service.closeToCenter ? 400 : 240
         easing.type: Easing.InCubic
         onStopped: {
-            if (root.service.compactClockClosing)
-                root.service.finishCompactClockClose()
+            if (root.service.closing)
+                root.service.finishClose()
         }
     }
 
     Connections {
         target: root.service
-        function onCompactClockOpenChanged() {
-            if (root.service.compactClockOpen) {
-                root.service.raiseCardModule("compactclock")
-                slideOut.stop()
-                root.slideY = -18
-                slideIn.start()
+        function onOpenChanged() {
+            if (root.service.open) {
+                root.service.raiseRequested()
+                root.restartSlideIn()
             }
         }
-        function onCompactClockClosingChanged() {
-            if (root.service.compactClockClosing) {
+        function onClosingChanged() {
+            if (root.service.closing) {
                 slideIn.stop()
                 slideOut.start()
-            } else if (root.service.compactClockOpen) {
-                slideOut.stop()
-                root.slideY = -18
-                slideIn.start()
+            } else if (root.service.open) {
+                root.restartSlideIn()
             }
         }
     }
@@ -284,7 +308,7 @@ PanelWindow {
             width: 69 + root.mediaControlsWidth
             height: 18
             radius: 12
-            color: Qt.rgba(17 / 255, 23 / 255, 34 / 255, root.service.clockCardBackgroundOpacity / 100)
+            color: Qt.rgba(17 / 255, 23 / 255, 34 / 255, root.service.backgroundOpacity / 100)
             border.color: "#3b4a63"
             border.width: 1
 
@@ -320,23 +344,32 @@ PanelWindow {
                 id: notificationBadgeMouse
                 anchors.fill: parent
                 hoverEnabled: true
+                cursorShape: root.pointerHidden ? Qt.BlankCursor : Qt.PointingHandCursor
+                onPositionChanged: root.onPointerActivity()
+                onClicked: if (root.service.notificationService) root.service.notificationService.openCenter()
             }
         }
 
-        Button {
+        Item {
             id: clockButton
             x: compactCard.x
             y: compactCard.y
             width: 69
             height: compactCard.height
             z: 11
-            padding: 0
-            hoverEnabled: true
-            text: Qt.formatDateTime(root.now, "HH") + (root.colonVisible ? ":" : " ") + Qt.formatDateTime(root.now, "mm")
-            background: Item {}
-            onHoveredChanged: root.updateClockHover(hovered)
-            onClicked: root.service.openCalendarFromCompactClock()
-            contentItem: Item {
+            readonly property int clockPixelSize: Math.min(root.service.textSize, compactCard.height - 4)
+
+            MouseArea {
+                id: clockPointerMouse
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: root.pointerHidden ? Qt.BlankCursor : Qt.PointingHandCursor
+                onPositionChanged: root.onPointerActivity()
+                onClicked: root.service.openCalendar()
+            }
+
+            Item {
+                anchors.fill: parent
                 clip: true
 
                 Row {
@@ -354,7 +387,7 @@ PanelWindow {
                         color: "#ffffff"
                         font.family: "JetBrainsMono Nerd Font Mono"
                         font.weight: Font.Light
-                        font.pixelSize: Math.min(root.service.compactClockTextSize, compactCard.height - 4)
+                        font.pixelSize: clockButton.clockPixelSize
                         verticalAlignment: Text.AlignVCenter
                     }
 
@@ -364,7 +397,7 @@ PanelWindow {
                         color: root.colonVisible ? "#ffffff" : "#414957"
                         font.family: "JetBrainsMono Nerd Font Mono"
                         font.weight: Font.Light
-                        font.pixelSize: Math.min(root.service.compactClockTextSize, compactCard.height - 4)
+                        font.pixelSize: clockButton.clockPixelSize
                         verticalAlignment: Text.AlignVCenter
                     }
 
@@ -374,7 +407,7 @@ PanelWindow {
                         color: "#ffffff"
                         font.family: "JetBrainsMono Nerd Font Mono"
                         font.weight: Font.Light
-                        font.pixelSize: Math.min(root.service.compactClockTextSize, compactCard.height - 4)
+                        font.pixelSize: clockButton.clockPixelSize
                         verticalAlignment: Text.AlignVCenter
                     }
                 }
@@ -391,7 +424,9 @@ PanelWindow {
             visible: root.activeMediaPlayer !== null
 
             HoverHandler {
-                onHoveredChanged: root.updateControlsHover(hovered)
+                id: mediaControlsHover
+                cursorShape: root.pointerHidden ? Qt.BlankCursor : Qt.ArrowCursor
+                onPointChanged: root.onPointerActivity()
             }
 
             Repeater {
@@ -400,14 +435,13 @@ PanelWindow {
                 delegate: Rectangle {
                     required property int index
                     readonly property var player: root.activeMediaPlayer
-                    readonly property bool actionEnabled: {
-                        if (root.availableMediaPlayers.length > 1 && index === 0)
-                            return true;
-                        var controlIndex = index - (root.availableMediaPlayers.length > 1 ? 1 : 0);
-                        if (controlIndex === 0) return player && player.canTogglePlaying;
-                        if (controlIndex === 1) return player && player.canGoNext;
-                        return !!player;
-                    }
+                    readonly property bool hasSwitcher: root.availableMediaPlayers.length > 1
+                    readonly property bool isSwitcher: hasSwitcher && index === 0
+                    readonly property int controlIndex: index - (hasSwitcher ? 1 : 0)
+                    readonly property bool actionEnabled: isSwitcher
+                        ? true
+                        : (controlIndex === 0 ? (player && player.canTogglePlaying)
+                        : (controlIndex === 1 ? (player && player.canGoNext) : !!player))
                     x: index * 18
                     width: 18
                     height: 18
@@ -416,13 +450,9 @@ PanelWindow {
 
                     Text {
                         anchors.centerIn: parent
-                        text: {
-                            if (root.availableMediaPlayers.length > 1 && index === 0) return "⇄";
-                            var controlIndex = index - (root.availableMediaPlayers.length > 1 ? 1 : 0);
-                            if (controlIndex === 0) return player && player.isPlaying ? "Ⅱ" : "▶";
-                            if (controlIndex === 1) return "⏭";
-                            return root.activePlayerInitial;
-                        }
+                        text: isSwitcher ? "⇄"
+                            : (controlIndex === 0 ? (player && player.isPlaying ? "Ⅱ" : "▶")
+                            : (controlIndex === 1 ? "⏭" : root.activePlayerInitial))
                         color: "#ffffff"
                         font.family: "JetBrainsMono Nerd Font Mono"
                         font.pixelSize: 11
@@ -433,30 +463,29 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         enabled: true
-                        cursorShape: parent.actionEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                        cursorShape: root.pointerHidden
+                            ? Qt.BlankCursor
+                            : (parent.actionEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor)
+                        onPositionChanged: root.onPointerActivity()
                         onClicked: {
                             if (!parent.actionEnabled) return;
-                            if (root.availableMediaPlayers.length > 1 && index === 0) {
+                            if (parent.isSwitcher) {
                                 root.cycleMediaPlayer();
                                 return;
                             }
-                            var controlIndex = index - (root.availableMediaPlayers.length > 1 ? 1 : 0);
                             if (!player) return;
-                            if (controlIndex === 0) player.togglePlaying();
-                            else if (controlIndex === 1) player.next();
+                            if (parent.controlIndex === 0) player.togglePlaying();
+                            else if (parent.controlIndex === 1) player.next();
                             else root.openActivePlayer();
                         }
                         ShellToolTip {
                             parent: mediaControlMouse
                             visible: mediaControlMouse.containsMouse
-                            text: {
-                                if (root.availableMediaPlayers.length > 1 && index === 0)
-                                    return "Switch player: " + (player ? root.playerDisplayName(player) : "");
-                                var controlIndex = index - (root.availableMediaPlayers.length > 1 ? 1 : 0);
-                                if (controlIndex === 0) return player && player.isPlaying ? "Pause" : "Play";
-                                if (controlIndex === 1) return "Next track";
-                                return "Open or focus " + (player ? root.playerDisplayName(player) : "player");
-                            }
+                            text: parent.parent.isSwitcher
+                                ? "Switch player: " + (player ? root.playerDisplayName(player) : "")
+                                : (parent.parent.controlIndex === 0 ? (player && player.isPlaying ? "Pause" : "Play")
+                                : (parent.parent.controlIndex === 1 ? "Next track"
+                                : "Open or focus " + (player ? root.playerDisplayName(player) : "player")))
                         }
                     }
                 }

@@ -10,7 +10,7 @@ PanelWindow {
     id: selectorWindow
 
     required property var service
-    required property var windowSwitcherService
+    property var windowSwitcherService: null
 
     screen: Quickshell.screens[0]
     visible: service.selectorOpen
@@ -22,7 +22,7 @@ PanelWindow {
         right: true
     }
 
-    WlrLayershell.layer: windowSwitcherService.raisedCardModule === "wallpaper" ? WlrLayer.Overlay : WlrLayer.Top
+    WlrLayershell.layer: windowSwitcherService && windowSwitcherService.raisedCardModule === "wallpaper" ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.namespace: "quickshell-wallpaper-picker"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
     property real cardX: -1000
@@ -30,8 +30,9 @@ PanelWindow {
     readonly property real galleryCellWidth: 194
 
     function positionOppositeFocusedWindow() {
+        if (!windowSwitcherService) return;
         openTargetX = PanelPlacement.oppositeTargetX(windowSwitcherService, selectorWindow.screen.x,
-            selectorWindow.width, modalBox.width, 12)
+            selectorWindow.width, modalBox.width, 12, "wallpaper")
     }
 
     function openFromOppositeSide() {
@@ -46,6 +47,7 @@ PanelWindow {
         Qt.callLater(function() {
             if (!selectorWindow.visible || PanelPlacement.switcherActive(windowSwitcherService)) return
             selectorWindow.positionOppositeFocusedWindow()
+            if (Math.abs(cardX - openTargetX) < 0.5) return
             slideIn.stop()
             slideIn.to = selectorWindow.openTargetX
             slideIn.restart()
@@ -55,7 +57,7 @@ PanelWindow {
     function scrollToCurrentWallpaper() {
         Qt.callLater(function() {
             if (!selectorWindow.visible) return
-            var activeIndex = service.wallpapers.indexOf(service.currentWallpaper)
+            var activeIndex = service.currentIndex >= 0 ? service.currentIndex : service.wallpapers.indexOf(service.currentWallpaper)
             if (activeIndex >= 0)
                 galleryGrid.positionViewAtIndex(activeIndex, GridView.Contain)
         })
@@ -96,6 +98,7 @@ PanelWindow {
             if (!windowSwitcherService.appSwitcherHovered) selectorWindow.repositionAfterSwitcher()
         }
         function onMoveCardsRightRequested() { selectorWindow.repositionAfterSwitcher() }
+        function onMoveCardsLeftRequested() { selectorWindow.repositionAfterSwitcher() }
     }
 
     color: "#35080c16"
@@ -126,7 +129,12 @@ PanelWindow {
     }
 
     Component.onCompleted: {
-        windowSwitcherService.raiseCardModule("wallpaper")
+        if (windowSwitcherService && windowSwitcherService.registerCardPlacement) {
+            windowSwitcherService.registerCardPlacement("wallpaper", function() {
+                return { visible: selectorWindow.visible, width: modalBox.width, x: selectorWindow.cardX }
+            })
+        }
+        if (windowSwitcherService) windowSwitcherService.raiseCardModule("wallpaper")
         openFromOppositeSide()
         scrollToCurrentWallpaper()
     }
@@ -156,6 +164,10 @@ PanelWindow {
         // Consume clicks inside modal
         MouseArea {
             anchors.fill: parent
+        }
+
+        CardCloseButton {
+            onClicked: service.closeSelector()
         }
 
         ColumnLayout {
@@ -194,29 +206,7 @@ color: "#f0f2fa"
                 }
 
                 Item { Layout.fillWidth: true }
-
-                // Close Button
-                Rectangle {
-                    implicitWidth: 28
-                    implicitHeight: 28
-                    radius: 6
-                    color: closeMouse.containsMouse ? "#3b1e28" : "#161d2a"
-                    border.color: closeMouse.containsMouse ? "#ff6b81" : "#2b364a"
-                    border.width: 1
-
-                    Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;anchors.centerIn: parent
-                        text: "✕"
-                        color: closeMouse.containsMouse ? "#ffb3ba" : "#8092ab"
-                        font.pixelSize: 11}
-
-                    MouseArea {
-                        id: closeMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: service.closeSelector()
-                    }
-                }
+                Item { Layout.preferredWidth: 20 }
             }
 
             // Toolbar Controls
@@ -340,7 +330,7 @@ color: service.slideshowInterval > 0 || timerMouse.containsMouse ? "#abc7ff" : "
                                     id: wallpaperThumbnail
                                     anchors.fill: parent
                                     source: "file://" + modelData
-                                    sourceSize: Qt.size(width * 2, height * 2)
+                                    sourceSize: Qt.size(Math.max(1, Math.round(selectorWindow.galleryCellWidth - 10)), 132)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     cache: false
@@ -396,13 +386,8 @@ color: "#abc7ff"
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    service.setWallpaper(modelData);
-                                }
-                                onDoubleClicked: {
-                                    service.setWallpaper(modelData);
-                                    service.closeSelector();
-                                }
+                                onClicked: service.setWallpaper(modelData)
+                                onDoubleClicked: service.closeSelector()
                             }
                         }
                     }

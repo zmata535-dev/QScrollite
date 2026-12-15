@@ -9,9 +9,7 @@ PanelWindow {
     required property var service
 
     screen: modelData
-    visible: true
     color: "transparent"
-    implicitWidth: screen.width
 
     anchors {
         left: true
@@ -21,31 +19,25 @@ PanelWindow {
 
     implicitHeight: 1
 
-    WlrLayershell.layer: WlrLayer.Top
+    WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-compact-clock-hotcorner"
     exclusionMode: ExclusionMode.Ignore
+    mask: Region { item: triggerArea }
 
     MouseArea {
+        id: triggerArea
         width: parent.width * 0.20
         height: parent.height
         anchors.horizontalCenter: parent.horizontalCenter
-        acceptedButtons: edge.service.compactClockOpen
+        acceptedButtons: edge.service.open
             ? Qt.LeftButton | Qt.RightButton
             : Qt.NoButton
         hoverEnabled: true
-        onEntered: {
-            edge.service.cancelCompactClockPointerExit()
-            edge.service.showCompactClockFromEdge()
-        }
-        onExited: edge.service.scheduleCompactClockPointerExit(300)
+        onEntered: edge.service.toggleFromEdge()
         onPressed: function(mouse) {
-            if (!edge.service.compactClockOpen) return
-            if (mouse.button === Qt.LeftButton) {
-                edge.service.closeCompactClock()
+            edge.service.close()
+            if (mouse.button === Qt.LeftButton)
                 edge.service.openCalendar()
-            } else {
-                edge.service.closeCompactClock()
-            }
         }
     }
 }

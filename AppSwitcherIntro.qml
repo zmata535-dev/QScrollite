@@ -29,7 +29,6 @@ PanelWindow {
     // t = 0: Fake top bar (bottom-row on left, top-row clock center + icons right) + bottom dock (middle strip)
     // t = 1: Unified AppSwitcher layout at bottom-center
     property real morphProgress: 0
-    property real appListSlideProgress: 1
     property real overlayOpacity: 1
     property var now: new Date()
 
@@ -38,7 +37,7 @@ PanelWindow {
     readonly property real stripY: headerDividerY + 1 + 5
     readonly property real bottomDividerY: stripY + 54 + 5
     readonly property real bottomRowY: bottomDividerY + 1 + 5
-    readonly property real cardWidth: Math.min(introWindow.width - 32, 550)
+    readonly property real cardWidth: Math.min(introWindow.width - 32, Math.max(550, topClockGroup.implicitWidth + topRightGroup.implicitWidth + 36))
     readonly property real cardHeight: bottomRowY + 24 + 7
     readonly property real cardX: (introWindow.width - cardWidth) / 2
     readonly property real cardY: introWindow.height - cardHeight
@@ -67,16 +66,7 @@ PanelWindow {
             easing.type: Easing.InOutCubic
         }
 
-        PauseAnimation { duration: 350 }
-
-        NumberAnimation {
-            target: introWindow
-            property: "appListSlideProgress"
-            from: 1
-            to: 0
-            duration: 380
-            easing.type: Easing.InCubic
-        }
+        PauseAnimation { duration: 200 }
 
         ScriptAction {
             script: introWindow.handoff()
@@ -140,7 +130,7 @@ PanelWindow {
                 anchors.rightMargin: 9
                 y: introWindow.headerDividerY
                 height: 1
-                color: "#222e42"
+                color: "#1f2838"
                 opacity: Math.max(0, (introWindow.morphProgress - 0.55) / 0.45)
             }
 
@@ -151,7 +141,7 @@ PanelWindow {
                 anchors.rightMargin: 9
                 y: introWindow.bottomDividerY
                 height: 1
-                color: "#222e42"
+                color: "#1f2838"
                 opacity: Math.max(0, (introWindow.morphProgress - 0.55) / 0.45)
             }
         }
@@ -162,27 +152,27 @@ PanelWindow {
             id: topClockGroup
             readonly property real startX: (introWindow.width - implicitWidth) / 2
             readonly property real startY: introWindow.topBarY + (introWindow.topBarHeight - implicitHeight) / 2
-            readonly property real endX: introWindow.cardX + 10
+            readonly property real endX: introWindow.cardX + 9
             readonly property real endY: introWindow.cardY + 7
             x: introWindow.lerp(startX, endX, introWindow.morphProgress)
             y: introWindow.lerp(startY, endY, introWindow.morphProgress)
             spacing: 6
 
             ColumnLayout {
-                spacing: -4
+                spacing: -5
                 Text {
                     text: Qt.formatDateTime(introWindow.now, "HH:mm")
                     color: "#f1f5f9"
                     font.family: "JetBrainsMono Nerd Font Mono"
                     font.weight: Font.Light
-                    font.pixelSize: 17
+                    font.pixelSize: 18
                 }
                 Text {
                     text: Qt.formatDate(introWindow.now, "dddd, dd MMM yy")
-                    color: "#8092ab"
+                    color: "#94a3b8"
                     font.family: "JetBrainsMono Nerd Font Mono"
                     font.weight: Font.Light
-                    font.pixelSize: 10
+                    font.pixelSize: 9
                 }
             }
         }
@@ -192,41 +182,99 @@ PanelWindow {
             id: topRightGroup
             readonly property real startX: introWindow.topBarRightX - implicitWidth - 10
             readonly property real startY: introWindow.topBarY + (introWindow.topBarHeight - implicitHeight) / 2
-            readonly property real endX: introWindow.cardX + introWindow.cardWidth - implicitWidth - 10
+            readonly property real endX: introWindow.cardX + introWindow.cardWidth - implicitWidth - 9
             readonly property real endY: introWindow.cardY + 7 + (introWindow.headerHeight - implicitHeight) / 2
             x: introWindow.lerp(startX, endX, introWindow.morphProgress)
             y: introWindow.lerp(startY, endY, introWindow.morphProgress)
-            spacing: 4
+            spacing: 3
 
-            Rectangle {
-                width: 22; height: 22; radius: 11
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: "#354765" }
-                    GradientStop { position: 1.0; color: "#19263b" }
+            // Column width preset buttons (5, 10, 15px outline rects) + fullscreen
+            RowLayout {
+                spacing: 4
+                Layout.rightMargin: 9
+                Repeater {
+                    model: [5, 10, 15]
+                    delegate: Rectangle {
+                        required property int modelData
+                        width: 22; height: 22; radius: 6
+                        color: "#161d2a"
+                        border.color: "#2b364a"
+                        border.width: 1
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: modelData
+                            height: 11
+                            radius: 1
+                            color: "transparent"
+                            border.width: 1
+                            border.color: "#a5b4c8"
+                        }
+                    }
                 }
-                Text {
-                    anchors.centerIn: parent
-                    text: ""
-                    color: "#e3f8ff"
-                    font.family: "JetBrainsMono Nerd Font Mono"
-                    font.pixelSize: 14
-                }
-            }
-
-            Repeater {
-                model: ["?", "󰅍", "▱", "▭", "▰", "⛶", "󰕾", "󰛨", "󰂯", "󰖩", "󰂚", "⌄"]
-                delegate: Rectangle {
-                    required property string modelData
+                Rectangle {
                     width: 22; height: 22; radius: 6
                     color: "#161d2a"
                     border.color: "#2b364a"
                     border.width: 1
                     Text {
                         anchors.centerIn: parent
-                        text: modelData
+                        text: "⛶"
                         color: "#8092ab"
                         font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 13
+                        font.weight: Font.Light
+                        font.pixelSize: 18
+                    }
+                }
+            }
+
+            Repeater {
+                model: [
+                    { glyph: "󰘳", size: 16 },
+                    { glyph: "󰹑", size: 16 },
+                    { glyph: "", size: 16 },
+                    { glyph: "?", size: 15 },
+                    { glyph: "󰅍", size: 17 }
+                ]
+                delegate: Rectangle {
+                    required property var modelData
+                    width: 22; height: 22; radius: 6
+                    color: "#161d2a"
+                    border.color: "#2b364a"
+                    border.width: 1
+                    Text {
+                        anchors.centerIn: parent
+                        text: modelData.glyph
+                        color: "#8092ab"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.weight: Font.Light
+                        font.pixelSize: modelData.size
+                    }
+                }
+            }
+
+            Repeater {
+                model: [
+                    { glyph: "󰕾", size: 18, leftMargin: 9 },
+                    { glyph: "󰛨", size: 18, leftMargin: 0 },
+                    { glyph: "󰂯", size: 12, leftMargin: 0 },
+                    { glyph: "󰖩", size: 15, leftMargin: 0 },
+                    { glyph: "󰂚", size: 15, leftMargin: 0 },
+                    { glyph: "⌄", size: 18, leftMargin: 0 }
+                ]
+                delegate: Rectangle {
+                    required property var modelData
+                    Layout.leftMargin: modelData.leftMargin
+                    width: 22; height: 22; radius: 6
+                    color: "#161d2a"
+                    border.color: "#2b364a"
+                    border.width: 1
+                    Text {
+                        anchors.centerIn: parent
+                        text: modelData.glyph
+                        color: "#8092ab"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.weight: Font.Light
+                        font.pixelSize: modelData.size
                     }
                 }
             }
@@ -253,7 +301,7 @@ PanelWindow {
             // Fixed fake app-grid button stays in place while the list enters.
             Rectangle {
                 id: fakeAppsGrid
-                x: 6
+                x: 4
                 anchors.verticalCenter: parent.verticalCenter
                 width: 34
                 height: 34
@@ -267,14 +315,14 @@ PanelWindow {
                     spacing: 3
                     Repeater {
                         model: 4
-                        Rectangle { width: 5; height: 5; radius: 1; color: "#abc7ff" }
+                        Rectangle { width: 6; height: 6; radius: 2; color: "#8092ab" }
                     }
                 }
             }
 
             Item {
                 id: appListViewport
-                x: 46
+                x: 44
                 y: 0
                 width: Math.max(0, parent.width - x)
                 height: parent.height
@@ -282,7 +330,7 @@ PanelWindow {
 
                 Row {
                     id: appListRow
-                    x: -(1 - introWindow.appListSlideProgress) * Math.min(width, appListViewport.width)
+                    x: 6
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
 
@@ -292,9 +340,8 @@ PanelWindow {
                             required property string modelData
                             anchors.verticalCenter: parent.verticalCenter
                             width: 32; height: 32; radius: 9
-                            color: "#141b28"
-                            border.color: "#263246"
-                            border.width: 1
+                            color: "#070b12"
+                            border.width: 0
                             Rectangle {
                                 anchors.centerIn: parent
                                 width: 16; height: 16; radius: 4
@@ -359,9 +406,9 @@ PanelWindow {
                                         required property var modelData
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: 32; height: 32; radius: 9
-                                        color: modelData.focused ? "#792c5568" : "#141b28"
-                                        border.color: modelData.focused ? "#3b4a63" : "#263246"
-                                        border.width: 1
+                                        color: modelData.focused ? "#792c5568" : "#070b12"
+                                        border.color: "#3b4a63"
+                                        border.width: modelData.focused ? 1 : 0
                                         Rectangle {
                                             anchors.centerIn: parent
                                             width: 16; height: 16; radius: 4
@@ -382,13 +429,43 @@ PanelWindow {
             id: bottomRowGroup
             readonly property real startX: introWindow.topBarLeftX + 10
             readonly property real startY: introWindow.topBarY + (introWindow.topBarHeight - implicitHeight) / 2
-            readonly property real endX: introWindow.cardX + 10
+            readonly property real endX: introWindow.cardX + 9
             readonly property real endY: introWindow.cardY + introWindow.bottomRowY
             x: introWindow.lerp(startX, endX, introWindow.morphProgress)
             y: introWindow.lerp(startY, endY, introWindow.morphProgress)
             width: introWindow.cardWidth - 18
             height: 24
-            spacing: 7
+            spacing: 8
+
+            Rectangle {
+                Layout.alignment: Qt.AlignVCenter
+                width: 22; height: 22; radius: 11
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: "#354765" }
+                    GradientStop { position: 0.48; color: "#263650" }
+                    GradientStop { position: 1.0; color: "#19263b" }
+                }
+                Rectangle {
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.topMargin: 2
+                    anchors.leftMargin: 5
+                    anchors.rightMargin: 5
+                    height: 1
+                    radius: 1
+                    color: "#b5e4f2"
+                    opacity: 0.3
+                }
+                Text {
+                    anchors.centerIn: parent
+                    text: ""
+                    color: "#e3f8ff"
+                    font.family: "JetBrainsMono Nerd Font Mono"
+                    font.weight: Font.Light
+                    font.pixelSize: 15
+                }
+            }
 
             Text {
                 Layout.alignment: Qt.AlignVCenter
@@ -400,7 +477,62 @@ PanelWindow {
             }
 
             Repeater {
-                model: ["+", "↻", "⟳"]
+                model: [
+                    { glyph: "+", size: 22 }
+                ]
+                delegate: Rectangle {
+                    required property var modelData
+                    Layout.preferredWidth: modelData.size
+                    Layout.preferredHeight: modelData.size
+                    radius: 6
+                    color: "#161d2a"
+                    border.color: "#2b364a"
+                    border.width: 1
+                    Text {
+                        anchors.centerIn: parent
+                        text: modelData.glyph
+                        color: "#8092ab"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.weight: Font.Light
+                        font.pixelSize: 20
+                    }
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Repeater {
+                model: ["󰻠", "󰒓", "󰋩"]
+                delegate: Rectangle {
+                    required property string modelData
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                    radius: 6
+                    color: "#161d2a"
+                    border.color: "#2b364a"
+                    border.width: 1
+                    Text {
+                        anchors.centerIn: parent
+                        text: modelData
+                        color: "#8092ab"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.weight: Font.Light
+                        font.pixelSize: 20
+                    }
+                }
+            }
+
+            Text {
+                Layout.alignment: Qt.AlignVCenter
+                text: "Session"
+                color: "#8092ab"
+                font.family: "JetBrainsMono Nerd Font Mono"
+                font.weight: Font.Light
+                font.pixelSize: 10
+            }
+
+            Repeater {
+                model: ["⇥", "↻", "⏻"]
                 delegate: Rectangle {
                     required property string modelData
                     Layout.preferredWidth: 24
@@ -414,29 +546,8 @@ PanelWindow {
                         text: modelData
                         color: "#8092ab"
                         font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 12
-                    }
-                }
-            }
-
-            Item { Layout.fillWidth: true }
-
-            Repeater {
-                model: ["󰻠", "󰒓", "󰋩", "Session", "⇥", "↻", "⏻"]
-                delegate: Rectangle {
-                    required property string modelData
-                    Layout.preferredWidth: modelData === "Session" ? 42 : 24
-                    Layout.preferredHeight: 24
-                    radius: 6
-                    color: "#161d2a"
-                    border.color: "#2b364a"
-                    border.width: 1
-                    Text {
-                        anchors.centerIn: parent
-                        text: modelData
-                        color: "#8092ab"
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: modelData === "Session" ? 8 : 12
+                        font.weight: Font.Light
+                        font.pixelSize: 20
                     }
                 }
             }

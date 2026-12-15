@@ -42,9 +42,6 @@ PanelWindow {
         { name: "Gray", color: "#555B63" },
         { name: "Black", color: "#24272D" }
     ]
-    readonly property string activeNoteColor: noteItems.length
-        ? String(noteItems[Math.max(0, Math.min(service.qNoteCurrentIndex, noteItems.length - 1))].color)
-        : pastelPalette[1].color
 
     function noteBackground(color) {
         var value = String(color || pastelPalette[1].color).replace("#", "")
@@ -268,7 +265,7 @@ PanelWindow {
 
     function positionOppositeFocusedWindow() {
         var requestedX = PanelPlacement.oppositeTargetX(
-            service, root.screen.x, root.width, noteCard.width, 12)
+            service, root.screen.x, root.width, noteCard.width, 12, "qnote")
         var margin = Math.min(12, Math.max(0, (root.width - noteCard.width) / 2))
         var maxX = Math.max(margin, root.width - noteCard.width - margin)
         openTargetX = Math.max(margin, Math.min(requestedX, maxX))
@@ -307,6 +304,7 @@ PanelWindow {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
         function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
+        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher() }
     }
 
     Shortcut {
@@ -337,6 +335,11 @@ PanelWindow {
     }
 
     Component.onCompleted: {
+        if (service && service.registerCardPlacement) {
+            service.registerCardPlacement("qnote", function() {
+                return { visible: root.visible, width: noteCard.width, x: root.cardX }
+            })
+        }
         ensureNotes()
         consumePendingClipboardNote()
         openFromOppositeSide()
@@ -392,6 +395,13 @@ PanelWindow {
             onPressed: root.service.raiseCardModule("qnote")
         }
 
+        CardCloseButton {
+            onClicked: {
+                root.openPresetMenuIndex = -1
+                root.close()
+            }
+        }
+
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 8
@@ -399,6 +409,7 @@ PanelWindow {
 
             RowLayout {
                 Layout.fillWidth: true
+                Layout.rightMargin: 26
                 spacing: 5
 
                 Text {
@@ -425,24 +436,6 @@ PanelWindow {
                     onClicked: {
                         root.openPresetMenuIndex = -1
                         root.addNote()
-                    }
-                }
-
-                ShellButton {
-                    Layout.preferredWidth: 24
-                    implicitWidth: 24
-                    implicitHeight: 23
-                    font.pixelSize: 12
-                    text: "×"
-                    background: Rectangle {
-                        radius: root.cornerRadius
-                        color: parent.hovered ? "#273650" : "#161d2a"
-                        border.width: 1
-                        border.color: parent.hovered ? "#abc7ff" : "#2b364a"
-                    }
-                    onClicked: {
-                        root.openPresetMenuIndex = -1
-                        root.close()
                     }
                 }
             }
@@ -542,69 +535,18 @@ PanelWindow {
                             columnSpacing: 2
                             rowSpacing: 2
 
-                            ShellButton {
-                                width: (presetList.width - presetList.columnSpacing) / 2
-                                height: 22
-                                font.pixelSize: 9
-                                text: "Blue"
-                                background: Rectangle { radius: root.cornerRadius; color: root.noteBackground(root.pastelPalette[0].color); border.width: 0 }
-                                onClicked: noteItemCard.choosePreset(0)
-                            }
-                            ShellButton {
-                                width: (presetList.width - presetList.columnSpacing) / 2
-                                height: 22
-                                font.pixelSize: 9
-                                text: "Lavender"
-                                background: Rectangle { radius: root.cornerRadius; color: root.noteBackground(root.pastelPalette[1].color); border.width: 0 }
-                                onClicked: noteItemCard.choosePreset(1)
-                            }
-                            ShellButton {
-                                width: (presetList.width - presetList.columnSpacing) / 2
-                                height: 22
-                                font.pixelSize: 9
-                                text: "Pink"
-                                background: Rectangle { radius: root.cornerRadius; color: root.noteBackground(root.pastelPalette[2].color); border.width: 0 }
-                                onClicked: noteItemCard.choosePreset(2)
-                            }
-                            ShellButton {
-                                width: (presetList.width - presetList.columnSpacing) / 2
-                                height: 22
-                                font.pixelSize: 9
-                                text: "Peach"
-                                background: Rectangle { radius: root.cornerRadius; color: root.noteBackground(root.pastelPalette[3].color); border.width: 0 }
-                                onClicked: noteItemCard.choosePreset(3)
-                            }
-                            ShellButton {
-                                width: (presetList.width - presetList.columnSpacing) / 2
-                                height: 22
-                                font.pixelSize: 9
-                                text: "Yellow"
-                                background: Rectangle { radius: root.cornerRadius; color: root.noteBackground(root.pastelPalette[4].color); border.width: 0 }
-                                onClicked: noteItemCard.choosePreset(4)
-                            }
-                            ShellButton {
-                                width: (presetList.width - presetList.columnSpacing) / 2
-                                height: 22
-                                font.pixelSize: 9
-                                text: "Mint"
-                                background: Rectangle { radius: root.cornerRadius; color: root.noteBackground(root.pastelPalette[5].color); border.width: 0 }
-                                onClicked: noteItemCard.choosePreset(5)
-                            }
-                            ShellButton {
-                                width: (presetList.width - presetList.columnSpacing) / 2
-                                height: 22
-                                font.pixelSize: 9
-                                text: "Gray"
-                                background: Rectangle { radius: root.cornerRadius; color: root.noteBackground(root.pastelPalette[6].color); border.width: 0 }
-                                onClicked: noteItemCard.choosePreset(6)
-                            }
-                            ShellButton {
-                                width: (presetList.width - presetList.columnSpacing) / 2
-                                height: 22
-                                font.pixelSize: 9
-                                text: "Black"
-                                background: Rectangle { radius: root.cornerRadius; color: root.noteBackground(root.pastelPalette[7].color); border.width: 0 }
-                                onClicked: noteItemCard.choosePreset(7)
+                            Repeater {
+                                model: root.pastelPalette
+                                delegate: ShellButton {
+                                    required property var modelData
+                                    required property int index
+                                    width: (presetList.width - presetList.columnSpacing) / 2
+                                    height: 22
+                                    font.pixelSize: 9
+                                    text: modelData.name
+                                    background: Rectangle { radius: root.cornerRadius; color: root.noteBackground(modelData.color); border.width: 0 }
+                                    onClicked: noteItemCard.choosePreset(index)
+                                }
                             }
                         }
                     }
@@ -862,30 +804,10 @@ PanelWindow {
                     }
                 }
 
-                Rectangle {
-                    anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    height: 14
-                    z: 2
-                    visible: noteList.contentY > 1
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: "#ee111722" }
-                        GradientStop { position: 1; color: "#00111722" }
-                    }
-                }
-
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    height: 14
-                    z: 2
-                    visible: noteList.contentY + noteList.height < noteList.contentHeight - 1
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: "#00111722" }
-                        GradientStop { position: 1; color: "#ee111722" }
-                    }
+                VerticalOverflowFade {
+                    target: noteList
+                    fadeColor: "#ee111722"
+                    fadeHeight: 14
                 }
 
                 ScrollBar.vertical: ScrollBar {

@@ -220,14 +220,6 @@ set_ini_value(home / ".config/qt6ct/qt6ct.conf", "Appearance", "icon_theme", ico
 
 idle_listeners = []
 media_playback_condition = " && qs ipc call clock mediaPlaying | grep -qx false" if compact_clock_on_media_playing else ""
-if compact_clock_enabled:
-    idle_listeners.append(f'''listener {{
-    timeout = {compact_clock}
-    condition_cmd = qs ipc call idle-settings isOpen | grep -qx false && qs ipc call clock isOpen | grep -qx false
-    on-timeout = qs ipc call clock compact
-    on-resume = qs ipc call clock activity
-}}
-''')
 if clock_card_enabled:
     idle_listeners.append(f'''listener {{
     timeout = {clock}
@@ -239,8 +231,8 @@ if clock_card_enabled:
 if dim_display_enabled:
     idle_listeners.append(f'''listener {{
     timeout = {dim}
-    condition_cmd = qs ipc call clock mediaPlaying | grep -qx false
-    on-timeout = brightnessctl -s set 10%
+    condition_cmd = qs ipc call idle-settings isOpen | grep -qx false && qs ipc call clock anyMediaPlaying | grep -qx false
+    on-timeout = sh -c 'cur=$(brightnessctl -m 2>/dev/null | cut -d, -f4 | tr -d "%"); [ -n "$cur" ] && [ "$cur" -le 10 ] || brightnessctl -s set 10%'
     on-resume = brightnessctl -r
 }}
 ''')
@@ -254,14 +246,14 @@ config = f'''general {{
 {''.join(idle_listeners)}
 listener {{
     timeout = {display_off}
-    condition_cmd = qs ipc call clock mediaPlaying | grep -qx false
+    condition_cmd = qs ipc call clock anyMediaPlaying | grep -qx false
     on-timeout = hyprctl dispatch 'hl.dsp.dpms({{ action = "disable" }})'
     on-resume = hyprctl dispatch 'hl.dsp.dpms({{ action = "enable" }})'
 }}
 
 listener {{
     timeout = {lock}
-    condition_cmd = qs ipc call clock mediaPlaying | grep -qx false
+    condition_cmd = qs ipc call clock anyMediaPlaying | grep -qx false
     on-timeout = hyprlock
 }}
 '''

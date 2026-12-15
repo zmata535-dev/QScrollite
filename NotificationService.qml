@@ -37,6 +37,11 @@ QtObject {
         };
 
         var nextUnread = unread.slice(0);
+        var nextToastsBase = toasts;
+        if (item.appName === "QColorPicker") {
+            nextUnread = nextUnread.filter(function(entry) { return entry.appName !== "QColorPicker"; });
+            nextToastsBase = nextToastsBase.filter(function(entry) { return entry.appName !== "QColorPicker"; });
+        }
         var replaced = false;
         for (var i = 0; i < nextUnread.length; i++) {
             if (nextUnread[i].id === item.id) {
@@ -47,12 +52,16 @@ QtObject {
         }
         if (!replaced) {
             nextUnread.push(item);
-            if (nextUnread.length > 200) nextUnread.shift();
+            if (nextUnread.length > 200) {
+                var evicted = nextUnread.shift();
+                if (evicted && evicted.notification) evicted.notification.dismiss();
+                if (evicted) removeToast(evicted.id);
+            }
         }
         unread = nextUnread;
 
         if (!doNotDisturb) {
-            var nextToasts = removeFrom(toasts, item.id);
+            var nextToasts = removeFrom(nextToastsBase, item.id);
             nextToasts.push(item);
             toasts = nextToasts;
         }
@@ -67,7 +76,8 @@ QtObject {
     }
 
     function removeToast(id) {
-        toasts = removeFrom(toasts, id);
+        var next = removeFrom(toasts, id);
+        if (next.length !== toasts.length) toasts = next;
     }
 
     function openCenter() {
@@ -80,12 +90,45 @@ QtObject {
 
     function dismissAllUnread() {
         var pending = unread.slice(0);
-        for (var i = 0; i < pending.length; i++) dismiss(pending[i]);
+        unread = [];
+        toasts = [];
+        for (var i = 0; i < pending.length; i++) {
+            if (pending[i].notification) {
+                pending[i].notification.tracked = false;
+                pending[i].notification.dismiss();
+            }
+        }
+        if (notificationServer && notificationServer.trackedNotifications && notificationServer.trackedNotifications.values) {
+            var tracked = notificationServer.trackedNotifications.values.slice(0);
+            for (var j = 0; j < tracked.length; j++) {
+                if (tracked[j]) {
+                    tracked[j].tracked = false;
+                    tracked[j].dismiss();
+                }
+            }
+        }
     }
 
     function markRead(id) {
-        unread = removeFrom(unread, id);
+        var next = removeFrom(unread, id);
+        if (next.length !== unread.length) unread = next;
         removeToast(id);
+    }
+
+    function markReadIfSame(notification) {
+        if (!notification) return;
+        for (var i = 0; i < unread.length; i++) {
+            if (unread[i].id === notification.id && unread[i].notification === notification) {
+                markRead(notification.id);
+                return;
+            }
+        }
+        for (var j = 0; j < toasts.length; j++) {
+            if (toasts[j].id === notification.id && toasts[j].notification === notification) {
+                removeToast(notification.id);
+                return;
+            }
+        }
     }
 
     function activate(item) {
@@ -93,13 +136,18 @@ QtObject {
         var notification = item.notification;
         markRead(item.id);
         notificationCenterOpen = false;
+        var invoked = false;
         var actions = notification ? notification.actions : [];
         for (var i = 0; actions && i < actions.length; i++) {
             var action = actions[i];
             if (action && action.identifier === "default") {
                 action.invoke();
+                invoked = true;
                 break;
             }
+        }
+        if (!invoked && notification && !notification.resident) {
+            notification.dismiss();
         }
         Qt.callLater(function() {
             if (root.switcherService)
@@ -115,27 +163,23 @@ QtObject {
 
     function toggleDnd() {
         dndSettings.enabled = !dndSettings.enabled;
-        dndFile.writeAdapter();
         if (!dndSettings.enabled && unread.length > 0) {
-            toasts = unread.slice(0);
+            toasts = unread.slice(-5);
         }
     }
 
     function setTimeoutSeconds(value) {
         dndSettings.timeoutSeconds = Math.max(1, Math.min(3600, Math.round(Number(value))));
-        dndFile.writeAdapter();
     }
 
     property var notificationServer: NotificationServer {
-        id: server
         actionsSupported: true
         persistenceSupported: true
         keepOnReload: true
         onNotification: function(notification) {
             notification.tracked = true;
-            var notificationId = notification.id;
-            notification.closed.connect(function(reason) {
-                root.markRead(notificationId);
+            notification.closed.connect(function() {
+                root.markReadIfSame(notification);
             });
             root.accept(notification);
         }

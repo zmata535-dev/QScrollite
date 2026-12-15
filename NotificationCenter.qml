@@ -1,9 +1,7 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Services.Notifications
 
 PanelWindow {
     id: root
@@ -24,11 +22,14 @@ PanelWindow {
     property real cardRightMargin: targetRightMargin
     property bool closing: false
 
+    function offscreenMargin() {
+        return -(card.width > 0 ? card.width + 32 : 460)
+    }
+
     function openFromRight() {
         if (!root.visible || closing) return
-        closing = false
         slideOut.stop()
-        var offscreen = -(card.width > 0 ? card.width + 32 : 460)
+        var offscreen = offscreenMargin()
         cardRightMargin = offscreen
         slideIn.from = offscreen
         slideIn.to = targetRightMargin
@@ -39,42 +40,10 @@ PanelWindow {
         if (closing) return
         closing = true
         slideIn.stop()
-        var offscreen = -(card.width > 0 ? card.width + 32 : 460)
+        var offscreen = offscreenMargin()
         slideOut.from = cardRightMargin
         slideOut.to = offscreen
         slideOut.restart()
-    }
-
-    function urgencyColor(item) {
-        if (!item) return "#a2b0d1"
-        if (item.urgency === NotificationUrgency.Critical) return "#b91c1c"
-        if (item.urgency === NotificationUrgency.Low) return "#91b99e"
-        return "#a2b0d1"
-    }
-
-    function urgencyTitleColor(item) {
-        if (!item) return "#d8def0"
-        if (item.urgency === NotificationUrgency.Critical) return "#fecaca"
-        if (item.urgency === NotificationUrgency.Low) return "#cde7d6"
-        return "#d8def0"
-    }
-
-    function urgencyBodyColor(item) {
-        if (!item) return "#c5cfe2"
-        if (item.urgency === NotificationUrgency.Critical) return "#fca5a5"
-        if (item.urgency === NotificationUrgency.Low) return "#bcd9c8"
-        return "#c5cfe2"
-    }
-
-    function urgencyBackground(item, hovered) {
-        if (!item) return Qt.rgba(0.2, 0.25, 0.35, 0.69)
-        var hex = item.urgency === NotificationUrgency.Critical
-            ? (hovered ? "#5c1010" : "#450a0a")
-            : (item.urgency === NotificationUrgency.Low
-                ? (hovered ? "#374f43" : "#2c4138")
-                : (hovered ? "#3a455c" : "#30384b"))
-        var tint = Qt.color(hex)
-        return Qt.rgba(tint.r, tint.g, tint.b, 0.69)
     }
 
     onVisibleChanged: {
@@ -156,6 +125,10 @@ PanelWindow {
 
             MouseArea { anchors.fill: parent; onClicked: {} }
 
+            CardCloseButton {
+                onClicked: root.closeWithSlide()
+            }
+
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -163,6 +136,7 @@ PanelWindow {
 
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.rightMargin: 24
                     Text {
                         Layout.fillWidth: true
                         text: "Notifications"
@@ -194,27 +168,6 @@ PanelWindow {
                             onClicked: root.service.dismissAllUnread()
                         }
                     }
-
-                    Rectangle {
-                        implicitWidth: 24
-                        implicitHeight: 24
-                        radius: 6
-                        color: closeMouse.containsMouse ? "#3b1e28" : "#161d2a"
-                        border.color: closeMouse.containsMouse ? "#ff6b81" : "#2b364a"
-                        Text {
-                            anchors.centerIn: parent
-                            text: "✕"
-                            color: closeMouse.containsMouse ? "#ffb3ba" : "#8092ab"
-                            font.pixelSize: 11
-                        }
-                        MouseArea {
-                            id: closeMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.closeWithSlide()
-                        }
-                    }
                 }
 
                 Rectangle { Layout.fillWidth: true; height: 1; color: "#283448" }
@@ -237,90 +190,13 @@ PanelWindow {
                         spacing: 8
                         clip: true
                         model: root.service.unread
-                        delegate: Rectangle {
+                        delegate: NotificationCard {
                             required property var modelData
+                            itemData: modelData
+                            service: root.service
                             width: ListView.view.width
                             height: 92
                             radius: 9
-                            color: root.urgencyBackground(modelData, notificationMouse.containsMouse)
-                            border.color: root.urgencyColor(modelData)
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.margins: 10
-                                spacing: 10
-
-                                Image {
-                                    Layout.preferredWidth: 28
-                                    Layout.preferredHeight: 28
-                                    source: modelData.appIcon ? Quickshell.iconPath(modelData.appIcon, true) : ""
-                                    fillMode: Image.PreserveAspectFit
-                                    visible: status === Image.Ready
-                                }
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    spacing: 3
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: modelData.appName + (modelData.summary ? " · " + modelData.summary : "")
-                                        color: root.urgencyTitleColor(modelData)
-                                        font.family: "JetBrainsMono Nerd Font Mono"
-                                        font.pixelSize: 11
-                                        font.bold: true
-                                        elide: Text.ElideRight
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        Layout.fillHeight: true
-                                        text: modelData.body
-                                        color: root.urgencyBodyColor(modelData)
-                                        font.family: "JetBrainsMono Nerd Font Mono"
-                                        font.pixelSize: 10
-                                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                                        maximumLineCount: 3
-                                        elide: Text.ElideRight
-                                        textFormat: Text.PlainText
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.preferredWidth: 24
-                                    Layout.preferredHeight: 24
-                                    radius: 6
-                                    color: dismissMouse.containsMouse ? "#3b1e28" : "transparent"
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "✕"
-                                        color: dismissMouse.containsMouse ? "#ffb3ba" : "#8092ab"
-                                        font.pixelSize: 11
-                                    }
-                                    MouseArea {
-                                        id: dismissMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.service.dismiss(modelData)
-                                    }
-                                }
-                            }
-
-                            MouseArea {
-                                id: notificationMouse
-                                anchors.fill: parent
-                                z: -1
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                onClicked: function(mouse) {
-                                    if (mouse.button === Qt.LeftButton)
-                                        root.service.activate(modelData)
-                                    else
-                                        root.service.dismiss(modelData)
-                                }
-                            }
                         }
                     }
                 }

@@ -9,6 +9,7 @@ PanelWindow {
     id: root
 
     required property var service
+    required property var clipboardService
 
     screen: Quickshell.screens[0]
     visible: service.clipboardOpen
@@ -23,49 +24,9 @@ PanelWindow {
     property real openTargetX: 12
     property bool openingScheduled: false
 
-    function focusedWindowGeometry() {
-        var activeId = String(service.activeWindowId || "")
-        var workspaces = service.workspaces || []
-        for (var i = 0; i < workspaces.length; i++) {
-            var windows = workspaces[i].windows || []
-            for (var j = 0; j < windows.length; j++) {
-                if (String(windows[j].id) === activeId) return windows[j]
-            }
-        }
-        return null
-    }
-
     function positionOppositeFocusedWindow() {
-        var margin = 12
-        if (service && service.forceCardsRight) {
-            openTargetX = root.width - card.width - margin
-            return
-        }
-        var activeWindow = focusedWindowGeometry()
-        if (!activeWindow) {
-            openTargetX = PanelPlacement.oppositeTargetX(service, root.screen.x,
-                root.width, card.width, margin)
-            return
-        }
-
-        var screenX = Number(root.screen.x || 0)
-        var windowLeft = Number(activeWindow.x || 0) - screenX
-        var windowRight = windowLeft + Number(activeWindow.width || 0)
-        var leftSpace = Math.max(0, windowLeft - margin)
-        var rightSpace = Math.max(0, root.width - windowRight - margin)
-        var windowCenter = windowLeft + Number(activeWindow.width || 0) / 2
-        var preferRight = windowCenter < root.width / 2
-
-        if (preferRight && rightSpace >= card.width)
-            openTargetX = root.width - card.width - margin
-        else if (!preferRight && leftSpace >= card.width)
-            openTargetX = margin
-        else if (leftSpace >= card.width)
-            openTargetX = margin
-        else if (rightSpace >= card.width)
-            openTargetX = root.width - card.width - margin
-        else
-            openTargetX = leftSpace >= rightSpace ? margin : root.width - card.width - margin
+        openTargetX = PanelPlacement.oppositeTargetX(service, root.screen.x,
+            root.width, card.width, 12, "clipboard")
     }
 
     function openFromOppositeSide() {
@@ -75,7 +36,7 @@ PanelWindow {
             root.openingScheduled = false
             if (!root.visible || card.width <= 0 || root.width <= 0) return
             positionOppositeFocusedWindow()
-            cardX = PanelPlacement.leftEntryX(root.screen.x, card.width, 12)
+            cardX = PanelPlacement.entryX(openTargetX, root.width, card.width, root.screen.x, 12)
             slideIn.to = openTargetX
             slideIn.restart()
         })
@@ -108,6 +69,7 @@ PanelWindow {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
         function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
+        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher() }
     }
 
     onVisibleChanged: {
@@ -120,6 +82,11 @@ PanelWindow {
     }
 
     Component.onCompleted: {
+        if (service && service.registerCardPlacement) {
+            service.registerCardPlacement("clipboard", function() {
+                return { visible: root.visible, width: card.width, x: root.cardX }
+            })
+        }
         if (visible) openFromOppositeSide()
     }
 
@@ -146,14 +113,11 @@ PanelWindow {
     Item {
         anchors.fill: parent
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.close()
-        }
+        GlowBorder { targetItem: card; cornerRadius: card.radius }
 
         Rectangle {
             id: card
-            width: Math.min(560, root.width - 32) * 0.6
+            width: Math.min(336, root.width - 32)
             height: Math.min(620, root.height - 64)
             x: root.cardX
             y: (parent.height - height) / 2
@@ -161,25 +125,14 @@ PanelWindow {
             color: "#111722"
             border.color: "#3b4a63"
             border.width: 1
-            focus: false
-
-            TapHandler {
-                acceptedButtons: Qt.LeftButton
-                onPressedChanged: {
-                    if (pressed) root.service.raiseCardModule("clipboard")
-                }
-            }
-
-            Keys.onPressed: function(event) {
-                if (event.key === Qt.Key_Escape) {
-                    root.close()
-                    event.accepted = true
-                }
-            }
 
             MouseArea {
                 anchors.fill: parent
                 onPressed: root.service.raiseCardModule("clipboard")
+            }
+
+            CardCloseButton {
+                onClicked: root.close()
             }
 
             ColumnLayout {
@@ -189,6 +142,7 @@ PanelWindow {
 
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.rightMargin: 20
                     Text {
                         Layout.fillWidth: true
                         text: "Clipboard Manager"
@@ -197,42 +151,53 @@ PanelWindow {
                         font.pixelSize: 17
                     }
                     ShellButton {
-                        id: captureTextButton
+                        id: screenCaptureButton
                         Layout.preferredWidth: 28
                         Layout.preferredHeight: 26
-                        text: "▤"
+                        text: "󰆞"
+                        font.pixelSize: 22
                         onClicked: root.service.openQTextPicker()
                         ShellToolTip {
-                            parent: captureTextButton
-                            visible: captureTextButton.hovered
-                            text: "Capture text"
+                            parent: screenCaptureButton
+                            visible: screenCaptureButton.hovered
+                            text: "Screen Capture"
+                        }
+                    }
+                    ShellButton {
+                        id: colorPickerButton
+                        Layout.preferredWidth: 28
+                        Layout.preferredHeight: 26
+                        text: "󰈋"
+                        font.pixelSize: 22
+                        onClicked: root.service.pickScreenColor()
+                        ShellToolTip {
+                            parent: colorPickerButton
+                            visible: colorPickerButton.hovered
+                            text: root.service.lastPickedColor
+                                ? ("Color Picker · " + root.service.lastPickedColor)
+                                : "Color Picker"
                         }
                     }
                     ShellButton {
                         id: clearHistoryButton
                         Layout.preferredWidth: 28
                         Layout.preferredHeight: 26
-                        text: "⌫"
+                        text: "󰃢"
+                        font.pixelSize: 18
                         danger: true
-                        enabled: root.service.clipboardHistory.length > 0
-                        onClicked: root.service.clearClipboardHistory()
+                        enabled: root.clipboardService.clipboardHistory.length > 0
+                        onClicked: root.clipboardService.clearClipboardHistory()
                         ShellToolTip {
                             parent: clearHistoryButton
                             visible: clearHistoryButton.hovered
                             text: "Clear history"
                         }
                     }
-                    ShellButton {
-                        Layout.preferredWidth: 28
-                        Layout.preferredHeight: 26
-                        text: "×"
-                        onClicked: root.close()
-                    }
                 }
 
                 Text {
                     Layout.fillWidth: true
-                    text: "Select an item to copy it again · text history is kept while Quickshell is running"
+                    text: "Select an item to copy it again · text & image history saved locally"
                     color: "#8092ab"
                     font.family: "JetBrainsMono Nerd Font Mono"
                     font.pixelSize: 10
@@ -245,98 +210,145 @@ PanelWindow {
                     Layout.fillHeight: true
                     clip: true
                     spacing: 6
-                    model: root.service.clipboardHistory
+                    model: root.clipboardService.clipboardHistory
                     boundsBehavior: Flickable.StopAtBounds
 
                     delegate: Rectangle {
+                        id: historyDelegate
                         required property string modelData
+                        readonly property var imageInfo: root.clipboardService.parseClipboardImageItem(modelData)
+                        readonly property bool isImage: !!imageInfo
                         width: historyList.width
-                        height: Math.max(48, contentText.implicitHeight + 12)
+                        height: isImage
+                            ? Math.max(76, imagePreviewBox.implicitHeight + 16)
+                            : Math.min(110, Math.max(48, contentText.implicitHeight + 12))
                         radius: 7
                         color: itemMouse.containsMouse ? "#202a3a" : "#161d2a"
                         border.color: itemMouse.containsMouse ? "#abc7ff" : "#2b364a"
 
+                        MouseArea {
+                            id: itemMouse
+                            anchors.fill: parent
+                            anchors.rightMargin: historyDelegate.isImage ? 36 : 68
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.service.copyClipboardHistoryItem(historyDelegate.modelData)
+                        }
+
+                        ColumnLayout {
+                            id: imagePreviewBox
+                            visible: historyDelegate.isImage
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 40
+                            spacing: 4
+
+                            Image {
+                                id: imageThumb
+                                Layout.fillWidth: true
+                                Layout.maximumHeight: 110
+                                asynchronous: true
+                                cache: true
+                                fillMode: Image.PreserveAspectFit
+                                horizontalAlignment: Image.AlignLeft
+                                sourceSize: Qt.size(260, 110)
+                                source: historyDelegate.isImage ? ("file://" + historyDelegate.imageInfo.path) : ""
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: historyDelegate.isImage
+                                    ? ((imageThumb.implicitWidth > 0 && imageThumb.implicitHeight > 0
+                                        ? (imageThumb.implicitWidth + "×" + imageThumb.implicitHeight + " · ")
+                                        : "") + String(historyDelegate.imageInfo.mime || "image"))
+                                    : ""
+                                color: "#8092ab"
+                                font.family: "JetBrainsMono Nerd Font Mono"
+                                font.pixelSize: 9
+                                elide: Text.ElideRight
+                            }
+                        }
+
                         Text {
                             id: contentText
+                            visible: !historyDelegate.isImage
                             anchors.fill: parent
                             anchors.leftMargin: 10
-                            anchors.rightMargin: 42
+                            anchors.rightMargin: 70
                             anchors.topMargin: 6
                             anchors.bottomMargin: 6
-                            text: root.previewText(modelData)
+                            text: historyDelegate.isImage ? "" : root.previewText(historyDelegate.modelData)
                             color: "#dce5f2"
                             font.family: "JetBrainsMono Nerd Font Mono"
                             font.pixelSize: 11
+                            maximumLineCount: 4
+                            elide: Text.ElideRight
                             wrapMode: Text.WrapAnywhere
                             verticalAlignment: Text.AlignVCenter
                         }
 
-                        MouseArea {
-                            id: itemMouse
-                            anchors.fill: contentText
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.service.copyClipboardHistoryItem(modelData)
-                        }
-
-                        ShellButton {
-                            id: moveToNoteButton
+                        Row {
                             anchors.right: parent.right
                             anchors.rightMargin: 6
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 28
-                            height: 24
-                            text: "➜▤"
-                            leftPadding: 1
-                            rightPadding: 1
-                            font.family: "DejaVu Sans"
-                            font.pixelSize: 12
-                            onClicked: root.service.moveClipboardHistoryItemToNote(modelData)
+                            spacing: 4
 
-                            ShellToolTip {
-                                parent: moveToNoteButton
-                                visible: moveToNoteButton.hovered
-                                text: "Move to Note"
+                            ShellButton {
+                                id: moveToNoteButton
+                                visible: !historyDelegate.isImage
+                                width: 28
+                                height: 24
+                                text: "➜▤"
+                                leftPadding: 1
+                                rightPadding: 1
+                                font.family: "DejaVu Sans"
+                                font.pixelSize: 12
+                                onClicked: root.service.moveClipboardHistoryItemToNote(historyDelegate.modelData)
+
+                                ShellToolTip {
+                                    parent: moveToNoteButton
+                                    visible: moveToNoteButton.hovered
+                                    text: "Move to Note"
+                                }
+                            }
+
+                            ShellButton {
+                                id: deleteItemButton
+                                width: 24
+                                height: 24
+                                danger: true
+                                text: "✕"
+                                leftPadding: 1
+                                rightPadding: 1
+                                font.pixelSize: 10
+                                onClicked: root.clipboardService.removeClipboardHistoryItem(historyDelegate.modelData)
+
+                                ShellToolTip {
+                                    parent: deleteItemButton
+                                    visible: deleteItemButton.hovered
+                                    text: "Remove"
+                                }
                             }
                         }
                     }
 
                     ScrollBar.vertical: ScrollBar {
-                        parent: historyList
                         anchors.top: historyList.top
                         anchors.right: historyList.right
                         anchors.bottom: historyList.bottom
                     }
 
-                    Rectangle {
-                        anchors.top: historyList.top
-                        anchors.left: historyList.left
-                        anchors.right: historyList.right
-                        height: 14
-                        z: 2
-                        visible: historyList.contentY > 1
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: "#ee111722" }
-                            GradientStop { position: 1; color: "#00111722" }
-                        }
-                    }
-
-                    Rectangle {
-                        anchors.bottom: historyList.bottom
-                        anchors.left: historyList.left
-                        anchors.right: historyList.right
-                        height: 14
-                        z: 2
-                        visible: historyList.contentY + historyList.height < historyList.contentHeight - 1
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: "#00111722" }
-                            GradientStop { position: 1; color: "#ee111722" }
-                        }
+                    VerticalOverflowFade {
+                        target: historyList
+                        fadeColor: "#ee111722"
+                        fadeHeight: 14
                     }
 
                     Text {
                         anchors.centerIn: parent
-                        visible: root.service.clipboardHistory.length === 0
+                        visible: root.clipboardService.clipboardHistory.length === 0
                         text: "Clipboard history is empty"
                         color: "#8092ab"
                         font.family: "JetBrainsMono Nerd Font Mono"

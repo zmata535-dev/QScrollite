@@ -10,7 +10,7 @@ PanelWindow {
     required property var agent
 
     screen: Quickshell.screens[0]
-    visible: agent.isActive && agent.flow !== null
+    visible: !!agent && agent.isActive && agent.flow !== null
 
     anchors {
         top: true

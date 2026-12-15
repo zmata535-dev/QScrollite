@@ -7,16 +7,16 @@ PanelWindow {
     id: root
     required property var service
 
-    screen: Quickshell.screens[0]
+    screen: Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
     visible: controlVisible
-    width: 220
-    height: 62
+    implicitWidth: 196
+    implicitHeight: 42
     anchors { top: true; right: true }
+    margins { top: 10; right: 12 }
     color: "transparent"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-qtextpicker-cancel"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-    mask: Region { Region { item: cancelCard } }
 
     property bool controlVisible: false
 
@@ -28,22 +28,9 @@ PanelWindow {
         onTriggered: root.controlVisible = true
     }
 
-    Connections {
-        target: root.service
-        function onQTextPickerCapturingChanged() {
-            if (!root.service.qTextPickerCapturing) root.controlVisible = false
-        }
-    }
-
     Rectangle {
         id: cancelCard
-        visible: root.controlVisible && root.service.qTextPickerCapturing
-        width: 196
-        height: 42
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.topMargin: 10
-        anchors.rightMargin: 12
+        anchors.fill: parent
         radius: 9
         color: "#e6111722"
         border.color: "#68d7ff"
@@ -63,29 +50,14 @@ PanelWindow {
                 font.pixelSize: 10
             }
 
-            Rectangle {
+            ShellButton {
                 Layout.preferredWidth: 68
-                Layout.preferredHeight: 26
-                radius: 6
-                color: cancelMouse.containsMouse ? "#5a2730" : "#39202a"
-                border.color: "#ff8a96"
-
-                Text {
-                    anchors.centerIn: parent
-                    text: root.service.qTextPickerCancelRequested ? "Canceling…" : "Cancel"
-                    color: "#ffd5d9"
-                    font.family: "JetBrainsMono Nerd Font Mono"
-                    font.pixelSize: 10
-                }
-
-                MouseArea {
-                    id: cancelMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    enabled: !root.service.qTextPickerCancelRequested
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.service.cancelScreenTextCapture()
-                }
+                implicitHeight: 26
+                danger: true
+                font.pixelSize: 10
+                enabled: !root.service.qTextPickerCancelRequested
+                text: root.service.qTextPickerCancelRequested ? "Canceling…" : "Cancel"
+                onClicked: root.service.cancelScreenTextCapture()
             }
         }
     }

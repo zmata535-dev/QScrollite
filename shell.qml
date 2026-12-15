@@ -9,53 +9,108 @@ ShellRoot {
 
     property var wallpaperService: service
     property bool switcherIntroActive: true
+    property bool qBindkeyOpen: false
+    onQBindkeyOpenChanged: if (!qBindkeyOpen) qBindkeyCapturing = false
+    property bool qBindkeyCapturing: false
+    readonly property bool keepSwitcherForStickyPanels:
+        switcherService.qNoteOpen ||
+        switcherService.gDictCalcOpen ||
+        switcherService.clipboardOpen ||
+        switcherService.qTextPickerOpen ||
+        switcherService.qTextPickerCapturing ||
+        switcherService.colorPickerActive
 
     function ensureHypridleForQuickShellIdleCallbacks() {
-        if (switcherService.useNativeIdleMonitor) return;
+        if (compactClockService.useNativeIdleMonitor) return;
         var signature = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE");
         var desktop = (Quickshell.env("XDG_CURRENT_DESKTOP") || "").toString().toLowerCase();
         if ((!signature || signature === "") && desktop.indexOf("hyprland") === -1) return;
         Quickshell.execDetached(["bash", "-c", "pgrep -x hypridle >/dev/null || exec hypridle"]);
     }
 
-    Component.onCompleted: ensureHypridleForQuickShellIdleCallbacks()
+    readonly property bool anyOtherModuleOpen:
+        notifications.notificationCenterOpen ||
+        root.qBindkeyOpen ||
+        (!!root.wallpaperService && root.wallpaperService.selectorOpen) ||
+        (!!switcherService && (
+            switcherService.open || switcherService.appMenuOpen || switcherService.appMenuPending ||
+            switcherService.qSysMonOpen || switcherService.networkOpen || switcherService.bluetoothOpen ||
+            switcherService.calendarOpen || switcherService.calendarPending ||
+            switcherService.gDictCalcOpen || switcherService.qNoteOpen || switcherService.clipboardOpen ||
+            switcherService.qTextPickerOpen || switcherService.qTextPickerCapturing ||
+            switcherService.colorPickerActive || switcherService.clockOpen ||
+            switcherService.clockCloseRequested || switcherService.idleConfigOpen ||
+            switcherService.wallpaperToggleTimer.running
+        ))
+
+    readonly property bool compactClockBlocked: anyOtherModuleOpen ||
+        (!!switcherService && switcherService.activeWorkspaceEmpty)
+
+    function syncCompactClockVisibility() {
+        if (compactClockBlocked) {
+            compactClockService.dismissedManually = false
+            if (compactClockService.open && !compactClockService.closing)
+                compactClockService.close()
+            return
+        }
+        if (compactClockService.enabled && !compactClockService.dismissedManually &&
+                !compactClockService.open && !compactClockService.pending) {
+            compactClockService.show()
+        }
+    }
+
+    onCompactClockBlockedChanged: Qt.callLater(syncCompactClockVisibility)
+    Component.onCompleted: {
+        ensureHypridleForQuickShellIdleCallbacks()
+        Qt.callLater(syncCompactClockVisibility)
+    }
 
     function closeAllShellPanels() {
-        wallpaperService.closeSelector()
+        if (wallpaperService) wallpaperService.closeSelector()
         notifications.closeCenter()
-        switcherService.closeSwitcher(true, true)
-        switcherService.closeBluetoothManager()
-        switcherService.appMenuTimer.stop()
-        switcherService.appMenuPending = false
-        switcherService.appMenuOpen = false
-        switcherService.gDictCalcOpen = false
-        switcherService.qSysMonOpen = false
-        switcherService.qNoteOpen = false
-        switcherService.clipboardOpen = false
-        switcherService.qTextPickerOpen = false
-        switcherService.closeCalendar(true)
-        switcherService.clockOpenTimer.stop()
-        switcherService.requestClockClose(true)
-        switcherService.closeCompactClock()
-        switcherService.idleConfigOpen = false
-        switcherService.forceCardsRight = false
+        if (switcherService) {
+            switcherService.closeSwitcher(true, true)
+            switcherService.closeBluetoothManager()
+            switcherService.closeNetworkManager()
+            switcherService.appMenuTimer.stop()
+            switcherService.appMenuPending = false
+            switcherService.appMenuOpen = false
+            switcherService.gDictCalcOpen = false
+            switcherService.qSysMonOpen = false
+            switcherService.qNoteOpen = false
+            switcherService.clipboardOpen = false
+            switcherService.qTextPickerOpen = false
+            switcherService.qBindkeyOpen = false
+            switcherService.closeCalendar(true)
+            switcherService.clockOpenTimer.stop()
+            switcherService.requestClockClose(true)
+            switcherService.idleConfigOpen = false
+            switcherService.forceCardsRight = false
+            switcherService.forceCardsLeft = false
+            switcherService.spreadCardsMode = false
+        }
+        compactClockService.close()
+        root.qBindkeyCapturing = false
+        root.qBindkeyOpen = false
     }
 
     Shortcut {
         sequence: "Escape"
         context: Qt.ApplicationShortcut
-        enabled: root.wallpaperService.selectorOpen || notifications.notificationCenterOpen ||
-            switcherService.open || switcherService.bluetoothOpen || switcherService.appMenuOpen ||
-            switcherService.appMenuPending || switcherService.gDictCalcOpen || switcherService.qSysMonOpen ||
-            switcherService.qNoteOpen || switcherService.clipboardOpen || switcherService.qTextPickerOpen || switcherService.calendarOpen ||
-            switcherService.calendarPending || switcherService.clockOpen || switcherService.compactClockOpen ||
-            switcherService.compactClockPending || switcherService.idleConfigOpen
+        enabled: (!!root.wallpaperService && root.wallpaperService.selectorOpen) || notifications.notificationCenterOpen ||
+            compactClockService.open || compactClockService.pending || (root.qBindkeyOpen && !root.qBindkeyCapturing) ||
+            (!!switcherService && (
+                switcherService.open || switcherService.bluetoothOpen || switcherService.networkOpen || switcherService.appMenuOpen ||
+                switcherService.appMenuPending || switcherService.gDictCalcOpen || switcherService.qSysMonOpen ||
+                switcherService.qNoteOpen || switcherService.clipboardOpen || switcherService.qTextPickerOpen ||
+                switcherService.calendarOpen || switcherService.calendarPending || switcherService.clockOpen ||
+                switcherService.idleConfigOpen))
         onActivated: {
             if (notifications.notificationCenterOpen) {
                 notifications.closeCenter()
                 return
             }
-            if (switcherService.calendarOpen || switcherService.calendarPending) {
+            if (switcherService && (switcherService.calendarOpen || switcherService.calendarPending)) {
                 switcherService.closeCalendar(true)
                 return
             }
@@ -75,7 +130,7 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: root.wallpaperService.selectorOpen
+        active: !!root.wallpaperService && root.wallpaperService.selectorOpen
 
         WallpaperSelector {
             service: root.wallpaperService
@@ -83,28 +138,74 @@ ShellRoot {
         }
     }
 
-    LazyLoader {
-        id: polkitAgentLoader
-        active: !switcherService.compactClockOpen
-
-        PolkitAgent {
-            onIsRegisteredChanged: console.log("[PolkitAgent] Registered:", isRegistered)
-            onAuthenticationRequestStarted: console.log("[PolkitAgent] Request started. Action:", flow ? flow.actionId : "")
-        }
+    PolkitAgent {
+        id: polkitAgent
+        onIsRegisteredChanged: console.log("[PolkitAgent] Registered:", isRegistered)
+        onAuthenticationRequestStarted: console.log("[PolkitAgent] Request started. Action:", flow ? flow.actionId : "")
     }
 
     LazyLoader {
-        active: polkitAgentLoader.item !== null && polkitAgentLoader.item.isActive && polkitAgentLoader.item.flow !== null
+        active: polkitAgent.isActive && polkitAgent.flow !== null
 
         PolkitDialog {
-            agent: polkitAgentLoader.item
+            agent: polkitAgent
         }
+    }
+
+    CompactClockService {
+        id: compactClockService
+        notificationService: notifications
+        idleConfigOpen: !!switcherService && switcherService.idleConfigOpen
+        clockOpen: !!switcherService && switcherService.clockOpen
+        canOpen: !root.compactClockBlocked
+        onOpeningRequested: {
+            if (!switcherService) return;
+            switcherService.closeSwitcher();
+            switcherService.appMenuTimer.stop();
+            switcherService.appMenuPending = false;
+            switcherService.appMenuOpen = false;
+            switcherService.closeCalendar();
+            switcherService.clockOpenTimer.stop();
+            if (switcherService.clockOpen) switcherService.requestClockClose();
+            switcherService.idleConfigOpen = false;
+            switcherService.wallpaperToggleTimer.stop();
+            if (root.wallpaperService) root.wallpaperService.closeSelector();
+        }
+        onOpenCalendarRequested: switcherService.openCalendarFromCompactClock()
+        onRaiseRequested: switcherService.raiseCardModule("compactclock")
+        onOpenClockRequested: {
+            if (compactClockService.open)
+                compactClockService.close(true)
+            switcherService.openClock()
+        }
+        onCloseClockOnActivityRequested: switcherService.closeClockOnActivity()
     }
 
     WindowSwitcherService {
         id: switcherService
         wallpaperService: root.wallpaperService
         notificationService: notifications
+        sessionService: compactClockService
+        clipboardHistory: compactClockService.clipboardHistory
+        externalCompactClockBusy: (compactClockService.open && !compactClockService.closing) || compactClockService.pending
+        idleClockTimeout: compactClockService.idleClockTimeout
+        compactClockOnMediaPlaying: compactClockService.compactClockOnMediaPlaying
+        clockCardEnabled: compactClockService.clockCardEnabled
+        useNativeIdleMonitor: compactClockService.useNativeIdleMonitor
+        idleLockTimeout: compactClockService.idleLockTimeout
+        idleClockTextColor: compactClockService.idleClockTextColor
+        idleDateTextColor: compactClockService.idleDateTextColor
+        localWeatherLocation: compactClockService.localWeatherLocation
+        idleClockTextSize: compactClockService.idleClockTextSize
+        clockCardBackgroundOpacity: compactClockService.clockCardBackgroundOpacity
+        clockShatterAnimationEnabled: compactClockService.clockShatterAnimationEnabled
+        clockSlideAnimationEnabled: compactClockService.clockSlideAnimationEnabled
+        showRssUsage: compactClockService.showRssUsage
+        emptyWorkspaceAction: compactClockService.emptyWorkspaceAction
+        appSwitcherAutoHideTimeout: compactClockService.appSwitcherAutoHideTimeout
+        columnWidthSmall: compactClockService.columnWidthSmall
+        columnWidthMedium: compactClockService.columnWidthMedium
+        columnWidthLarge: compactClockService.columnWidthLarge
     }
 
     NotificationService {
@@ -114,9 +215,17 @@ ShellRoot {
 
     Connections {
         target: Quickshell
-        Component.onCompleted: switcherService.rememberClipboardText(Quickshell.clipboardText)
+        Component.onCompleted: compactClockService.rememberClipboardText(Quickshell.clipboardText)
         function onClipboardTextChanged() {
-            switcherService.rememberClipboardText(Quickshell.clipboardText)
+            compactClockService.rememberClipboardText(Quickshell.clipboardText)
+        }
+    }
+
+    Connections {
+        target: switcherService
+        function onQBindkeyOpenChanged() {
+            if (root.qBindkeyOpen !== switcherService.qBindkeyOpen)
+                root.qBindkeyOpen = switcherService.qBindkeyOpen
         }
     }
 
@@ -137,7 +246,7 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: switcherService.open
+        active: !!switcherService && switcherService.open
 
         AppSwitcher {
             service: switcherService
@@ -148,13 +257,13 @@ ShellRoot {
         active: root.switcherIntroActive
 
         AppSwitcherIntro {
-            onHandoff: switcherService.openSwitcher()
+            onHandoff: if (switcherService) switcherService.openSwitcher()
             onFinished: root.switcherIntroActive = false
         }
     }
 
     LazyLoader {
-        active: switcherService.volumeOsdVisible
+        active: !!switcherService && switcherService.volumeOsdVisible
 
         VolumeOSD {
             service: switcherService
@@ -162,7 +271,7 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: switcherService.brightnessOsdVisible
+        active: !!switcherService && switcherService.brightnessOsdVisible
 
         BrightnessOSD {
             service: switcherService
@@ -170,7 +279,7 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: switcherService.bluetoothOpen
+        active: !!switcherService && switcherService.bluetoothOpen
 
         BluetoothManager {
             service: switcherService
@@ -178,7 +287,15 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: switcherService.appMenuOpen
+        active: !!switcherService && switcherService.networkOpen
+
+        NetworkManager {
+            service: switcherService
+        }
+    }
+
+    LazyLoader {
+        active: !!switcherService && switcherService.appMenuOpen
 
         AppMenu {
             service: switcherService
@@ -186,15 +303,16 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: switcherService.gDictCalcOpen
+        active: !!switcherService && switcherService.gDictCalcOpen
 
         GDictCalc {
             service: switcherService
+            sessionService: compactClockService
         }
     }
 
     LazyLoader {
-        active: switcherService.qSysMonOpen
+        active: !!switcherService && switcherService.qSysMonOpen
 
         QSysMon {
             service: switcherService
@@ -202,8 +320,22 @@ ShellRoot {
     }
 
     LazyLoader {
+        active: root.qBindkeyOpen
+
+        QBindkey {
+            service: switcherService
+            panelOpen: root.qBindkeyOpen
+            onCloseRequested: {
+                root.qBindkeyOpen = false
+                if (switcherService) switcherService.closeQBindkey()
+            }
+            onCapturingChanged: root.qBindkeyCapturing = capturing
+        }
+    }
+
+    LazyLoader {
         // Wait for qnote.json to load before QNote snapshots the notes array.
-        active: switcherService.qNoteOpen && switcherService.qNoteStorageReady
+        active: !!switcherService && switcherService.qNoteOpen && switcherService.qNoteStorageReady
 
         QNote {
             service: switcherService
@@ -211,15 +343,16 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: switcherService.clipboardOpen
+        active: !!switcherService && switcherService.clipboardOpen
 
         ClipboardManager {
             service: switcherService
+            clipboardService: compactClockService
         }
     }
 
     LazyLoader {
-        active: switcherService.qTextPickerOpen
+        active: !!switcherService && switcherService.qTextPickerOpen
 
         QTextPicker {
             service: switcherService
@@ -227,7 +360,7 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: switcherService.qTextPickerCapturing
+        active: !!switcherService && switcherService.qTextPickerCapturing
 
         QTextPickerCaptureCancel {
             service: switcherService
@@ -235,15 +368,16 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: switcherService.calendarOpen
+        active: !!switcherService && switcherService.calendarOpen
 
         Calendar {
             service: switcherService
+            compactClockOpen: compactClockService.open
         }
     }
 
     LazyLoader {
-        active: switcherService.clockOpen
+        active: !!switcherService && switcherService.clockOpen
 
         ClockCard {
             service: switcherService
@@ -251,87 +385,81 @@ ShellRoot {
     }
 
     LazyLoader {
-        active: switcherService.compactClockOpen
+        active: compactClockService.open
 
         CompactClock {
-            service: switcherService
+            service: compactClockService
+            windowService: switcherService
+            raised: !!switcherService && switcherService.raisedCardModule === "compactclock"
         }
     }
 
     LazyLoader {
-        active: switcherService.idleConfigOpen
+        active: !!switcherService && switcherService.idleConfigOpen
 
         QSetting {
             service: switcherService
+            idleService: compactClockService
         }
     }
 
     HotCornerService {
         id: hotCornerService
         switcherService: switcherService
-        enabled: !switcherService.compactClockOpen
+        enabled: true
     }
 
     Variants {
         model: Quickshell.screens
         CompactClockEdge {
-            service: switcherService
+            service: compactClockService
         }
     }
 
     Variants {
         model: Quickshell.screens
-        HotEdgeLeft {
-            onCloseShellCardsRequested: root.closeAllShellPanels()
+        ScreenEdge {
+            side: "left"
+            onTriggered: if (switcherService) switcherService.moveOpenCardsToLeft()
+            onClicked: if (switcherService) switcherService.moveOpenCardsToBestView(modelData ? modelData.x : 0, modelData ? modelData.width : 1920)
         }
     }
 
     Variants {
         model: Quickshell.screens
-        HotEdgeRight {
-            onMoveCardsRightRequested: switcherService.moveOpenCardsToRight()
+        ScreenEdge {
+            side: "right"
+            onTriggered: if (switcherService) switcherService.moveOpenCardsToRight()
+            onClicked: if (switcherService) switcherService.moveOpenCardsToBestView(modelData ? modelData.x : 0, modelData ? modelData.width : 1920)
+        }
+    }
+
+    Variants {
+        model: switcherService ? Quickshell.screens : []
+        ScreenEdge {
+            side: "bottom"
+            coverage: 0.40
+            layerNamespace: "quickshell-app-switcher-bottom-edge"
+            onHoveredChanged: if (switcherService) switcherService.appSwitcherTriggerHovered = hovered
+            onTriggered: if (switcherService) switcherService.toggleBottomSwitcher()
         }
     }
 
     Variants {
         model: Quickshell.screens
-        AppSwitcherEdge {
-            service: switcherService
-        }
+        HotCorner { corner: "bottom-right"; service: hotCornerService }
     }
-
-    LazyLoader {
-        active: !switcherService.compactClockOpen
-
-        Item {
-            Variants {
-                model: Quickshell.screens
-                HotCornerBottomRight {
-                    service: hotCornerService
-                }
-            }
-
-            Variants {
-                model: Quickshell.screens
-                HotCornerBottomLeft {
-                    service: hotCornerService
-                }
-            }
-
-            Variants {
-                model: Quickshell.screens
-                HotCornerTopRight {
-                    service: hotCornerService
-                }
-            }
-
-            Variants {
-                model: Quickshell.screens
-                HotCornerTopLeft {
-                    service: hotCornerService
-                }
-            }
-        }
+    Variants {
+        model: Quickshell.screens
+        HotCorner { corner: "bottom-left"; service: hotCornerService }
+    }
+    Variants {
+        model: Quickshell.screens
+        HotCorner { corner: "top-right"; service: hotCornerService }
+    }
+    Variants {
+        model: Quickshell.screens
+        HotCorner { corner: "top-left"; service: hotCornerService }
     }
 
     IpcHandler {
@@ -364,6 +492,7 @@ ShellRoot {
         target: "hotcorner"
 
         function status(): string {
+            if (!hotCornerService) return "unavailable (CompactClock active)";
             return JSON.stringify({
                 enabled: hotCornerService.enabled,
                 activeCompositor: hotCornerService.activeCompositor,
@@ -373,28 +502,32 @@ ShellRoot {
                 cooldownMs: hotCornerService.cooldownMs,
                 visualFeedback: hotCornerService.visualFeedback,
                 corners: {
-                    bottom_right: "switch focus right",
-                    bottom_left: "switch focus left",
-                    top_right: "center focused",
-                    top_left: "toggle QNote"
+                    bottom_right: "hit: no action; left-press: switch focus right; right-press: switch focus left",
+                    bottom_left: "hit: no action; left-press: switch focus left; right-press: switch focus right",
+                    top_right: "hit: no action; left-click: center focused column; right-click: toggle QNote",
+                    top_left: "hit: no action; left-click: toggle full-width column; right-click: toggle 36% column width"
                 }
             }, null, 2);
         }
 
         function toggle(): string {
+            if (!hotCornerService) return "unavailable (CompactClock active)";
             hotCornerService.enabled = !hotCornerService.enabled;
             return hotCornerService.enabled ? "enabled" : "disabled";
         }
 
         function enable(): void {
+            if (!hotCornerService) return;
             hotCornerService.enabled = true;
         }
 
         function disable(): void {
+            if (!hotCornerService) return;
             hotCornerService.enabled = false;
         }
 
         function setCompositor(comp: string): string {
+            if (!hotCornerService) return "unavailable (CompactClock active)";
             if (comp === "niri" || comp === "hyprland") {
                 hotCornerService.explicitCompositor = comp;
             } else if (comp === "auto" || comp === "reset") {
@@ -413,18 +546,57 @@ ShellRoot {
         }
 
         function trigger(corner: string): string {
+            if (!hotCornerService) return "unavailable (CompactClock active)";
             var ok = hotCornerService.triggerCorner(corner, "");
             return ok ? "triggered " + corner : "ignored (cooldown or disabled)";
         }
 
         function setSize(px: string): void {
+            if (!hotCornerService) return;
             var s = parseInt(px);
             if (s > 0) hotCornerService.cornerSize = s;
         }
 
         function setCooldown(ms: string): void {
+            if (!hotCornerService) return;
             var c = parseInt(ms);
             if (c >= 0) hotCornerService.cooldownMs = c;
+        }
+    }
+
+    IpcHandler {
+        target: "network"
+
+        function open(): void {
+            if (!switcherService) return;
+            switcherService.openNetworkManager();
+        }
+
+        function toggle(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
+            if (switcherService.networkOpen) switcherService.closeNetworkManager();
+            else switcherService.openNetworkManager();
+            return switcherService.networkOpen ? "open" : "closed";
+        }
+
+        function close(): void {
+            if (!switcherService) return;
+            switcherService.closeNetworkManager();
+        }
+
+        function isOpen(): bool {
+            return !!switcherService && switcherService.networkOpen;
+        }
+
+        function status(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
+            return JSON.stringify({
+                open: switcherService.networkOpen,
+                connected: switcherService.networkConnected,
+                type: switcherService.networkType,
+                summary: switcherService.networkSummary,
+                wifiEnabled: switcherService.wifiEnabled
+            });
         }
     }
 
@@ -432,6 +604,7 @@ ShellRoot {
         target: "switcher"
 
         function status(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
             return JSON.stringify({
                 open: switcherService.open,
                 previewOnHover: switcherService.previewOnHover,
@@ -443,24 +616,29 @@ ShellRoot {
         }
 
         function toggle(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
             switcherService.toggle();
             return switcherService.open ? "open" : "closed";
         }
 
         function open(): void {
+            if (!switcherService) return;
             switcherService.openSwitcher();
         }
 
         function close(): void {
+            if (!switcherService) return;
             switcherService.closeSwitcher();
         }
 
         function togglePreview(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
             switcherService.previewOnHover = !switcherService.previewOnHover;
             return switcherService.previewOnHover ? "on" : "off";
         }
 
         function refresh(): void {
+            if (!switcherService) return;
             switcherService.refresh();
         }
 
@@ -474,15 +652,18 @@ ShellRoot {
         target: "appmenu"
 
         function toggle(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
             switcherService.toggleAppMenu();
             return switcherService.appMenuPending ? "opening" : (switcherService.appMenuOpen ? "open" : "closed");
         }
 
         function open(): void {
+            if (!switcherService) return;
             switcherService.openAppMenu();
         }
 
         function close(): void {
+            if (!switcherService) return;
             switcherService.appMenuTimer.stop();
             switcherService.appMenuPending = false;
             switcherService.appMenuOpen = false;
@@ -493,14 +674,17 @@ ShellRoot {
         target: "gdictcalc"
 
         function open(): void {
+            if (!switcherService) return;
             switcherService.openGDictCalc("");
         }
 
         function close(): void {
+            if (!switcherService) return;
             switcherService.gDictCalcOpen = false;
         }
 
         function toggle(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
             if (switcherService.gDictCalcOpen) {
                 switcherService.gDictCalcOpen = false;
             } else {
@@ -514,11 +698,38 @@ ShellRoot {
         target: "qsysmon"
 
         function open(): void {
+            if (!switcherService) return;
             switcherService.openQSysMon();
         }
 
         function close(): void {
+            if (!switcherService) return;
             switcherService.qSysMonOpen = false;
+        }
+    }
+
+    IpcHandler {
+        target: "qbindkey"
+
+        function open(): void {
+            if (switcherService) switcherService.openQBindkey();
+            root.qBindkeyOpen = true;
+        }
+
+        function toggle(): string {
+            if (root.qBindkeyOpen) {
+                root.qBindkeyOpen = false;
+                if (switcherService) switcherService.closeQBindkey();
+            } else {
+                if (switcherService) switcherService.openQBindkey();
+                root.qBindkeyOpen = true;
+            }
+            return root.qBindkeyOpen ? "open" : "closed";
+        }
+
+        function close(): void {
+            root.qBindkeyOpen = false;
+            if (switcherService) switcherService.closeQBindkey();
         }
     }
 
@@ -526,10 +737,12 @@ ShellRoot {
         target: "qnote"
 
         function open(): void {
+            if (!switcherService) return;
             switcherService.openQNote();
         }
 
         function toggle(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
             if (switcherService.qNoteOpen)
                 switcherService.closeQNote();
             else
@@ -538,6 +751,7 @@ ShellRoot {
         }
 
         function close(): void {
+            if (!switcherService) return;
             switcherService.closeQNote();
         }
     }
@@ -546,14 +760,17 @@ ShellRoot {
         target: "clipboard"
 
         function open(): void {
+            if (!switcherService) return;
             switcherService.openClipboardManager();
         }
 
         function close(): void {
+            if (!switcherService) return;
             switcherService.clipboardOpen = false;
         }
 
         function toggle(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
             if (switcherService.clipboardOpen)
                 switcherService.clipboardOpen = false;
             else
@@ -566,14 +783,17 @@ ShellRoot {
         target: "qtextpicker"
 
         function open(): void {
+            if (!switcherService) return;
             switcherService.openQTextPicker();
         }
 
         function close(): void {
+            if (!switcherService) return;
             switcherService.qTextPickerOpen = false;
         }
 
         function toggle(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
             if (switcherService.qTextPickerCapturing) {
                 switcherService.cancelScreenTextCapture();
             } else if (switcherService.qTextPickerOpen) {
@@ -586,6 +806,7 @@ ShellRoot {
         }
 
         function status(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
             return JSON.stringify({
                 open: switcherService.qTextPickerOpen,
                 capturing: switcherService.qTextPickerCapturing,
@@ -596,18 +817,30 @@ ShellRoot {
     }
 
     IpcHandler {
+        target: "colorpicker"
+
+        function pick(): void {
+            if (!switcherService) return;
+            switcherService.pickScreenColor();
+        }
+    }
+
+    IpcHandler {
         target: "calendar"
 
         function toggle(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
             switcherService.toggleCalendar();
             return switcherService.calendarPending ? "opening" : (switcherService.calendarOpen ? "open" : "closed");
         }
 
         function open(): void {
+            if (!switcherService) return;
             switcherService.openCalendar();
         }
 
         function close(): void {
+            if (!switcherService) return;
             switcherService.closeCalendar();
         }
     }
@@ -616,30 +849,38 @@ ShellRoot {
         target: "clock"
 
         function open(): void {
+            if (compactClockService.open)
+                compactClockService.close(true);
             switcherService.openClock();
         }
 
         function isOpen(): bool {
-            return switcherService.clockOpen;
+            return !!switcherService && switcherService.clockOpen;
         }
 
         function compact(): void {
-            switcherService.showCompactClock();
+            compactClockService.show();
         }
 
         function compactIsOpen(): bool {
-            return switcherService.compactClockOpen;
+            return compactClockService.open;
         }
 
         function mediaPlaying(): bool {
-            return switcherService.compactClockOnMediaPlaying && switcherService.hasPlayingMedia();
+            return compactClockService.onMediaPlaying && compactClockService.hasPlayingMedia();
+        }
+
+        function anyMediaPlaying(): bool {
+            return compactClockService.hasPlayingMedia();
         }
 
         function activity(): string {
+            if (!switcherService) return "unavailable";
             return switcherService.closeClockOnActivity();
         }
 
         function close(): void {
+            if (!switcherService) return;
             switcherService.requestClockClose();
         }
     }
@@ -648,7 +889,7 @@ ShellRoot {
         target: "idle-settings"
 
         function isOpen(): bool {
-            return switcherService.idleConfigOpen;
+            return !!switcherService && switcherService.idleConfigOpen;
         }
     }
 
@@ -656,17 +897,15 @@ ShellRoot {
         target: "polkit"
 
         function status(): string {
-            var agent = polkitAgentLoader.item;
             return JSON.stringify({
-                registered: agent ? agent.isRegistered : false,
-                active: agent ? agent.isActive : false
+                registered: polkitAgent.isRegistered,
+                active: polkitAgent.isActive
             }, null, 2);
         }
 
         function cancel(): void {
-            var agent = polkitAgentLoader.item;
-            if (agent && agent.flow) {
-                agent.flow.cancelAuthenticationRequest();
+            if (polkitAgent.flow) {
+                polkitAgent.flow.cancelAuthenticationRequest();
             }
         }
     }
@@ -675,55 +914,56 @@ ShellRoot {
         target: "wallpaper"
 
         function toggle(): void {
-            service.toggleSelector();
+            if (root.wallpaperService) root.wallpaperService.toggleSelector();
         }
 
         function open(): void {
-            service.openSelector();
+            if (root.wallpaperService) root.wallpaperService.openSelector();
         }
 
         function close(): void {
-            service.closeSelector();
+            if (root.wallpaperService) root.wallpaperService.closeSelector();
         }
 
         function next(): void {
-            service.next();
+            if (root.wallpaperService) root.wallpaperService.next();
         }
 
         function prev(): void {
-            service.prev();
+            if (root.wallpaperService) root.wallpaperService.prev();
         }
 
         function random(): void {
-            service.random();
+            if (root.wallpaperService) root.wallpaperService.random();
         }
 
         function set(path: string): void {
-            service.setWallpaper(path);
+            if (root.wallpaperService) root.wallpaperService.setWallpaper(path);
         }
 
         function current(): string {
-            return service.currentWallpaper;
+            return root.wallpaperService ? root.wallpaperService.currentWallpaper : "";
         }
 
         function list(): string {
-            return service.wallpapers.join("\n");
+            return root.wallpaperService ? root.wallpaperService.wallpapers.join("\n") : "";
         }
 
         function rescan(): void {
-            service.refreshWallpapers();
+            if (root.wallpaperService) root.wallpaperService.refreshWallpapers();
         }
 
         function interval(sec: string): void {
-            service.setInterval(parseInt(sec) || 0);
+            if (root.wallpaperService) root.wallpaperService.setInterval(parseInt(sec) || 0);
         }
 
         function status(): string {
+            if (!root.wallpaperService) return JSON.stringify({ disabled: true }, null, 2);
             return JSON.stringify({
-                current: service.currentWallpaper,
-                total: service.wallpapers.length,
-                interval: service.slideshowInterval,
-                open: service.selectorOpen
+                current: root.wallpaperService.currentWallpaper,
+                total: root.wallpaperService.wallpapers.length,
+                interval: root.wallpaperService.slideshowInterval,
+                open: root.wallpaperService.selectorOpen
             }, null, 2);
         }
     }

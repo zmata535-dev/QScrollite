@@ -57,12 +57,19 @@ PanelWindow {
     property real contextMenuX: 0
     property real contextMenuY: 0
     property bool controlsPointerFollowPending: false
+    property bool showCompactHiddenButtons: false
+    readonly property bool showActionControls: switcherWindow.service.showSwitcherSystemControls || switcherWindow.showCompactHiddenButtons
     property string pendingSystemAction: ""
     property string raisedCardBeforeSystemAction: ""
-    readonly property var launcherInputTarget: {
-        var strip = service.showSwitcherSystemControls
-            ? fullAppsStripLoader.item : compactAppsStripLoader.item
-        return strip ? strip.appMenuButtonRef : null
+    property var tooltipTarget: null
+    property string tooltipText: ""
+    readonly property var launcherInputTarget: appMenuMouse
+
+    ShellToolTip {
+        id: sharedCardTooltip
+        parent: switcherWindow.tooltipTarget || switcherWindow.contentItem
+        visible: !!switcherWindow.tooltipTarget && switcherWindow.tooltipText.length > 0
+        text: switcherWindow.tooltipText
     }
 
     function requestSystemAction(action) {
@@ -104,10 +111,10 @@ PanelWindow {
     }
 
     function systemActionBackground(action) {
-        if (action === "shutdown") return "#28191f"
-        if (action === "reboot") return "#292218"
-        if (action === "logout") return "#192332"
-        return "#111722"
+        if (action === "shutdown") return "#160d10"
+        if (action === "reboot") return "#17120c"
+        if (action === "logout") return "#0d131c"
+        return "#0b0f17"
     }
 
     onPendingSystemActionChanged: {
@@ -134,10 +141,10 @@ PanelWindow {
         interval: 80
         repeat: false
         onTriggered: {
-            if (!switcherWindow.visible || !switcherControlsMouse.visible) return
-            var point = switcherControlsMouse.mapToGlobal(
-                switcherControlsMouse.width / 2,
-                switcherControlsMouse.height / 2
+            if (!switcherWindow.visible || !switcherControlsButton.visible) return
+            var point = switcherControlsButton.mapToGlobal(
+                switcherControlsButton.width / 2,
+                switcherControlsButton.height / 2
             )
             Quickshell.execDetached([
                 "hyprctl", "eval",
@@ -312,11 +319,25 @@ PanelWindow {
 
             switcherWindow.service.appSwitcherHovered = false
             if (!switcherWindow.visible || !switcherWindow.service.open) return
-            if (switcherWindow.service.appSwitcherClosePending ||
-                    (switcherWindow.service.autoHideAppSwitcherOnPointerLeave &&
-                     switcherWindow.contextMenuWindow === null))
+            if (switcherWindow.service.appSwitcherClosePending)
                 switcherWindow.service.closeSwitcher(true)
         }
+    }
+
+    Timer {
+        id: autoHideTimer
+        interval: Math.max(1, Number(switcherWindow.service.appSwitcherAutoHideTimeout) || 1) * 1000
+        repeat: false
+        running: switcherWindow.visible &&
+                 switcherWindow.service.open &&
+                 switcherWindow.service.appSwitcherAutoHideTimeout > 0 &&
+                 !switcherWindow.service.appSwitcherHovered &&
+                 !switcherWindow.service.appSwitcherTriggerHovered &&
+                 !containerHoverHandler.hovered &&
+                 switcherWindow.contextMenuWindow === null &&
+                 switcherWindow.pendingSystemAction.length === 0 &&
+                 switcherWindow.pendingIconLaunchAppId.length === 0
+        onTriggered: switcherWindow.service.closeSwitcher(true)
     }
 
     Connections {
@@ -342,24 +363,54 @@ PanelWindow {
         }
     }
 
+    readonly property var _pinnedCache: ({ key: "", apps: [] })
+
     property var inactivePinnedApps: {
-        var result = []
         var pins = switcherWindow.service.pinnedApps || []
+        var workspaces = switcherWindow.service.workspaces || []
         var entries = (typeof DesktopEntries !== "undefined" && DesktopEntries.applications && DesktopEntries.applications.values)
             ? DesktopEntries.applications.values : []
-        for (var i = 0; i < pins.length; i++) {
-            var pinnedId = String(pins[i])
-            var entry = null
-            for (var j = 0; j < entries.length; j++) {
-                var entryId = String(entries[j].id || "")
-                if (entryId && !entryId.endsWith(".desktop")) entryId += ".desktop"
-                if (entryId.toLowerCase() === pinnedId.toLowerCase()) {
-                    entry = entries[j]
-                    break
+
+        // Build running app ID set in one pass over all windows.
+        var runningIds = {}
+        for (var w = 0; w < workspaces.length; w++) {
+            var windows = workspaces[w].windows || []
+            for (var k = 0; k < windows.length; k++) {
+                var win = windows[k]
+                var winAppId = switcherWindow.service.normalizedDesktopEntryId(win.appId).toLowerCase()
+                if (winAppId) runningIds[winAppId] = true
+                var winEntry = switcherWindow.service.appEntryForWindow(win)
+                if (winEntry && winEntry.id) {
+                    var normWinEntry = switcherWindow.service.normalizedDesktopEntryId(winEntry.id).toLowerCase()
+                    if (normWinEntry) runningIds[normWinEntry] = true
                 }
             }
-            if (entry && !switcherWindow.service.pinnedAppIsRunning(pinnedId)) result.push(entry)
         }
+
+        // Index desktop entries once by normalized lowercase ID.
+        var entryById = {}
+        for (var j = 0; j < entries.length; j++) {
+            var eId = switcherWindow.service.normalizedDesktopEntryId(entries[j].id).toLowerCase()
+            if (eId && !entryById[eId]) entryById[eId] = entries[j]
+        }
+
+        var result = []
+        var keyParts = []
+        for (var i = 0; i < pins.length; i++) {
+            var pinnedKey = switcherWindow.service.normalizedDesktopEntryId(pins[i]).toLowerCase()
+            if (!pinnedKey || runningIds[pinnedKey]) continue
+            var entry = entryById[pinnedKey]
+            if (entry) {
+                result.push(entry)
+                keyParts.push(pinnedKey)
+            }
+        }
+
+        var nextKey = keyParts.join("\n")
+        if (nextKey === _pinnedCache.key && result.length === _pinnedCache.apps.length)
+            return _pinnedCache.apps
+        _pinnedCache.key = nextKey
+        _pinnedCache.apps = result
         return result
     }
 
@@ -462,19 +513,12 @@ PanelWindow {
         if (!focusedIconScrollPending) return
         Qt.callLater(function() {
             if (!switcherWindow.visible || !iconItem || !switcherWindow.focusedIconScrollPending) return
-            var strip = switcherWindow.service.showSwitcherSystemControls
-                ? fullAppsStripLoader.item : compactAppsStripLoader.item
-            if (!strip || !strip.flickableRef || iconItem.width <= 0 || strip.flickableRef.width <= 0) {
+            if (!appsFlickable || iconItem.width <= 0 || appsFlickable.width <= 0 || appsFlickable.contentWidth <= 0) {
                 if (switcherWindow.focusedIconScrollAttempts++ < 8)
                     switcherWindow.scrollToFocusedIcon(iconItem)
                 return
             }
-            var flickable = strip.flickableRef
-            if (flickable.contentWidth <= 0) {
-                if (switcherWindow.focusedIconScrollAttempts++ < 8)
-                    switcherWindow.scrollToFocusedIcon(iconItem)
-                return
-            }
+            var flickable = appsFlickable
             // Measure in viewport coordinates, then adjust the current content
             // offset by only the amount the icon crosses the safe visible edge.
             var iconPosition = iconItem.mapToItem(flickable, 0, 0)
@@ -506,16 +550,13 @@ PanelWindow {
             && switcherWindow.service.showSwitcherSystemControls
 
         Item {
-            Process {
-                id: rssProcess
-                command: ["ps", "-o", "rss=", "-p", String(Quickshell.processId)]
-                running: false
-
-                stdout: StdioCollector {
-                    onTextChanged: {
-                        var value = parseInt(text.trim())
-                        if (!isNaN(value)) switcherWindow.processRssKiB = value
-                    }
+            FileView {
+                id: rssStatusFile
+                path: "/proc/self/status"
+                blockLoading: false
+                onLoaded: {
+                    var m = text().match(/VmRSS:\s+(\d+)/)
+                    if (m) switcherWindow.processRssKiB = parseInt(m[1], 10)
                 }
             }
 
@@ -523,37 +564,71 @@ PanelWindow {
                 interval: 2000
                 repeat: true
                 running: true
-                onTriggered: if (!rssProcess.running) rssProcess.running = true
+                onTriggered: rssStatusFile.reload()
             }
+        }
+    }
 
-            Component.onCompleted: rssProcess.running = true
+    component SwitcherIconButton: Rectangle {
+        id: iconBtn
+        property string glyph: ""
+        property int glyphSize: 20
+        property int buttonSize: 22
+        property string tooltipText: ""
+        property bool activeHighlight: false
+        property color normalColor: activeHighlight ? "#1c2a42" : "#161d2a"
+        property color hoverColor: "#273650"
+        property color normalBorderColor: activeHighlight ? "#5476a4" : "#2b364a"
+        property color hoverBorderColor: "#abc7ff"
+        property color normalGlyphColor: activeHighlight ? "#abc7ff" : "#8092ab"
+        property color hoverGlyphColor: "#abc7ff"
+        property int acceptedButtons: Qt.LeftButton
+        property alias hovered: iconBtnMouse.containsMouse
+
+        signal clicked(var mouse)
+        signal wheeled(var wheel)
+
+        implicitWidth: buttonSize
+        implicitHeight: buttonSize
+        radius: 6
+        color: iconBtnMouse.containsMouse ? hoverColor : normalColor
+        border.color: iconBtnMouse.containsMouse ? hoverBorderColor : normalBorderColor
+        border.width: 1
+
+        Text {
+            anchors.centerIn: parent
+            text: iconBtn.glyph
+            color: iconBtnMouse.containsMouse ? iconBtn.hoverGlyphColor : iconBtn.normalGlyphColor
+            font.family: "JetBrainsMono Nerd Font Mono"
+            font.weight: Font.Light
+            font.pixelSize: iconBtn.glyphSize
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+
+        MouseArea {
+            id: iconBtnMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: iconBtn.acceptedButtons
+            cursorShape: iconBtn.acceptedButtons === Qt.NoButton ? Qt.ArrowCursor : Qt.PointingHandCursor
+            onClicked: function(mouse) { iconBtn.clicked(mouse) }
+            onWheel: function(wheel) { iconBtn.wheeled(wheel) }
+            ShellToolTip {
+                parent: iconBtnMouse
+                visible: iconBtn.tooltipText.length > 0 && iconBtnMouse.containsMouse
+                text: iconBtn.tooltipText
+            }
         }
     }
 
     Component {
         id: nextWorkspaceButtonComponent
 
-        Rectangle {
-            implicitWidth: 22
-            implicitHeight: 22
-            radius: 6
-            color: nextWorkspaceMouse.containsMouse ? "#273650" : "#161d2a"
-            border.color: nextWorkspaceMouse.containsMouse ? "#abc7ff" : "#2b364a"
-            border.width: 1
-
-            Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;anchors.centerIn: parent
-                text: "+"
-                color: nextWorkspaceMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                font.pixelSize: 20
-            }
-
-            MouseArea {
-                id: nextWorkspaceMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: switcherWindow.service.nextWorkspace()
-            }
+        SwitcherIconButton {
+            glyph: "+"
+            tooltipText: "Next empty workspace"
+            onClicked: switcherWindow.service.nextEmptyWorkspace()
         }
     }
 
@@ -591,19 +666,11 @@ PanelWindow {
     // Floating Switcher Bar anchored at the bottom center
     GlowBorder { targetItem: container; cornerRadius: container.radius }
 
-    Component {
-        id: appsWorkspaceStripComponent
-
-            // Main Horizontal Apps & Workspaces Strip
-            Item {
-                id: mainAppsStrip
-                property var stripContainerRef: appsStripContainer
-                property var flickableRef: appsFlickable
-                property var appMenuButtonRef: appMenuMouse
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                Layout.preferredWidth: switcherWindow.service.showSwitcherSystemControls ? -1 : 360
-                implicitHeight: switcherWindow.service.showSwitcherSystemControls ? 54 : 46
+    // Main Horizontal Apps & Workspaces Strip (persistent, reparented between compact and full slots)
+    Item {
+        id: mainAppsStrip
+        parent: switcherWindow.service.showSwitcherSystemControls ? fullStripSlot : compactStripSlot
+        anchors.fill: parent
 
                 Rectangle {
                     anchors.fill: parent
@@ -775,6 +842,15 @@ PanelWindow {
                             HoverHandler {
                                 id: pinnedAppHover
                                 cursorShape: Qt.PointingHandCursor
+                                onHoveredChanged: {
+                                    if (hovered) {
+                                        switcherWindow.tooltipTarget = pinnedAppCard
+                                        switcherWindow.tooltipText = modelData.name || modelData.id || ""
+                                    } else if (switcherWindow.tooltipTarget === pinnedAppCard) {
+                                        switcherWindow.tooltipTarget = null
+                                        switcherWindow.tooltipText = ""
+                                    }
+                                }
                             }
 
                             TapHandler {
@@ -841,12 +917,6 @@ PanelWindow {
                                     )
                                     drop.acceptProposedAction()
                                 }
-                            }
-
-                            ShellToolTip {
-                                parent: pinnedAppCard
-                                visible: pinnedAppHover.hovered
-                                text: modelData.name || modelData.id
                             }
                         }
                     }
@@ -975,18 +1045,18 @@ PanelWindow {
                                                 cursorShape: Qt.PointingHandCursor
                                                 onHoveredChanged: {
                                                     if (hovered) {
-                                                    switcherWindow.service.hoveredWindow = modelData;
-                                                    } else if (switcherWindow.service.hoveredWindow === modelData) {
-                                                        switcherWindow.service.hoveredWindow = null;
+                                                        switcherWindow.service.hoveredWindow = modelData;
+                                                        switcherWindow.tooltipTarget = appCard;
+                                                        switcherWindow.tooltipText = (modelData.appId || "Application") + ": " + (modelData.title || "Untitled");
+                                                    } else {
+                                                        if (switcherWindow.service.hoveredWindow === modelData)
+                                                            switcherWindow.service.hoveredWindow = null;
+                                                        if (switcherWindow.tooltipTarget === appCard) {
+                                                            switcherWindow.tooltipTarget = null;
+                                                            switcherWindow.tooltipText = "";
+                                                        }
                                                     }
                                                 }
-                                            }
-
-                                            ShellToolTip {
-                                                id: appInfoTooltip
-                                                parent: appCard
-                                                visible: appHover.hovered
-                                                text: (modelData.appId || "Application") + ": " + (modelData.title || "Untitled")
                                             }
 
                                             TapHandler {
@@ -1125,8 +1195,6 @@ PanelWindow {
             }
             }
 
-    }
-
     Component {
         id: compositorIndicatorComponent
 
@@ -1165,98 +1233,54 @@ Rectangle {
     Component {
         id: brightnessIndicatorComponent
 
-Rectangle {
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: brightnessMouse.containsMouse ? "#273650" : "#161d2a"
-                    border.color: brightnessMouse.containsMouse ? "#abc7ff" : "#2b364a"
-                    border.width: 1
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰛨"
-                        color: brightnessMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 15
-                    }
-                    MouseArea {
-                        id: brightnessMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: switcherWindow.service.showBrightnessOsd()
-                        onWheel: function(event) {
-                            switcherWindow.service.adjustBrightness(event.angleDelta.y > 0 ? 1 : -1)
-                            event.accepted = true
-                        }
-                    }
-                }
+        SwitcherIconButton {
+            glyph: "󰛨"
+            glyphSize: 18
+            onClicked: switcherWindow.service.showBrightnessOsd()
+            onWheeled: function(event) {
+                switcherWindow.service.adjustBrightness(event.angleDelta.y > 0 ? 1 : -1)
+                event.accepted = true
+            }
+        }
     }
 
     Component {
         id: bluetoothIndicatorComponent
 
-Rectangle {
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: bluetoothMouse.containsMouse ? "#273650"
-                        : (switcherWindow.service.bluetoothConnected ? "#1c2a42" : "#161d2a")
-                    border.color: bluetoothMouse.containsMouse ? "#abc7ff"
-                        : (switcherWindow.service.bluetoothConnected ? "#5476a4" : "#2b364a")
-                    border.width: 1
-                    Text {
-                        anchors.centerIn: parent
-                        text: switcherWindow.service.bluetoothPowered ? "󰂯" : "󰂲"
-                        color: bluetoothMouse.containsMouse ? "#abc7ff"
-                            : (switcherWindow.service.bluetoothConnected ? "#abc7ff" : "#8092ab")
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 12
-                    }
-                    MouseArea {
-                        id: bluetoothMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: function(mouse) {
-                            if (mouse.button === Qt.RightButton)
-                                switcherWindow.service.toggleBluetooth()
-                            else
-                                switcherWindow.service.manageBluetooth()
-                        }
-                    }
-                }
+        SwitcherIconButton {
+            glyph: switcherWindow.service.bluetoothPowered ? "󰂯" : "󰂲"
+            glyphSize: 12
+            activeHighlight: switcherWindow.service.bluetoothConnected
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: function(mouse) {
+                if (mouse.button === Qt.RightButton)
+                    switcherWindow.service.toggleBluetooth()
+                else
+                    switcherWindow.service.openBluetoothManager()
+            }
+        }
     }
 
     Component {
         id: networkIndicatorComponent
 
-Rectangle {
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: networkMouse.containsMouse ? "#273650"
-                        : (switcherWindow.service.networkConnected ? "#1c2a42" : "#161d2a")
-                    border.color: networkMouse.containsMouse ? "#abc7ff"
-                        : (switcherWindow.service.networkConnected ? "#5476a4" : "#2b364a")
-                    border.width: 1
-                    Text {
-                        anchors.centerIn: parent
-                        text: switcherWindow.service.networkConnected ? "󰖩" : "󰖪"
-                        color: networkMouse.containsMouse ? "#abc7ff"
-                            : (switcherWindow.service.networkConnected ? "#abc7ff" : "#8092ab")
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 15
-                    }
-                    MouseArea {
-                        id: networkMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.NoButton
-                    }
-                }
+        SwitcherIconButton {
+            glyph: switcherWindow.service.networkConnected
+                ? (switcherWindow.service.networkType === "ethernet" ? "󰈀" : "󰖩")
+                : "󰖪"
+            glyphSize: 15
+            activeHighlight: switcherWindow.service.networkConnected
+            tooltipText: (switcherWindow.service.networkSummary
+                ? ("Network: " + switcherWindow.service.networkSummary)
+                : "Network: Disconnected") + " · Left-click: manage · Right-click: toggle Wi-Fi"
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: function(mouse) {
+                if (mouse.button === Qt.RightButton)
+                    switcherWindow.service.toggleWifi()
+                else
+                    switcherWindow.service.openNetworkManager()
+            }
+        }
     }
 
     Component {
@@ -1267,9 +1291,62 @@ RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
 
+                // Compositor Chip
+                Loader {
+                    active: switcherWindow.service.showSwitcherSystemControls
+                    visible: switcherWindow.service.showSwitcherSystemControls
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                    sourceComponent: compositorIndicatorComponent
+                }
+
                 Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;text: "Workspace"
                     color: "#8092ab"
                     font.pixelSize: 10
+                }
+
+                RowLayout {
+                    spacing: 4
+
+                    Repeater {
+                        model: switcherWindow.service.workspaces
+
+                        delegate: Rectangle {
+                            id: wsQuickBtn
+                            required property var modelData
+                            readonly property bool isActive: String(modelData.id) === String(switcherWindow.service.activeWorkspaceId)
+                            implicitWidth: Math.max(22, wsQuickLabel.implicitWidth + 10)
+                            implicitHeight: 22
+                            radius: 6
+                            color: wsQuickMouse.containsMouse ? "#273650" : (isActive ? "#1c2a42" : "#161d2a")
+                            border.color: wsQuickMouse.containsMouse ? "#abc7ff" : (isActive ? "#5476a4" : "#2b364a")
+                            border.width: 1
+
+                            Text {
+                                id: wsQuickLabel
+                                anchors.centerIn: parent
+                                text: modelData.name || modelData.id
+                                color: (wsQuickMouse.containsMouse || wsQuickBtn.isActive) ? "#abc7ff" : "#8092ab"
+                                font.family: "JetBrainsMono Nerd Font Mono"
+                                font.weight: Font.Light
+                                font.pixelSize: 10
+                            }
+
+                            MouseArea {
+                                id: wsQuickMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: switcherWindow.service.focusWorkspace(modelData.id)
+                                ShellToolTip {
+                                    parent: wsQuickMouse
+                                    visible: wsQuickMouse.containsMouse
+                                    text: "Workspace " + (modelData.name || modelData.id)
+                                        + " (" + (modelData.windows ? modelData.windows.length : 0) + ")"
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Loader {
@@ -1278,60 +1355,12 @@ RowLayout {
                     sourceComponent: nextWorkspaceButtonComponent
                 }
 
-                Rectangle {
-                    implicitWidth: 24
-                    implicitHeight: 24
-                    radius: 6
-                    color: reloadHyprlandMouse.containsMouse ? "#273650" : "#161d2a"
-                    border.color: reloadHyprlandMouse.containsMouse ? "#abc7ff" : "#2b364a"
-                    border.width: 1
-
-                    Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;anchors.centerIn: parent
-                        text: "↻"
-                        color: reloadHyprlandMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                        font.pixelSize: 20
-                    }
-
-                    MouseArea {
-                        id: reloadHyprlandMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: switcherWindow.service.reloadHyprlandConfig()
-                        ShellToolTip {
-                            parent: reloadHyprlandMouse
-                            visible: reloadHyprlandMouse.containsMouse
-                            text: "Reload Hyprland config"
-                        }
-                    }
-                }
-
-                Rectangle {
-                    implicitWidth: 24
-                    implicitHeight: 24
-                    radius: 6
-                    color: restartQuickshellMouse.containsMouse ? "#273650" : "#161d2a"
-                    border.color: restartQuickshellMouse.containsMouse ? "#abc7ff" : "#2b364a"
-                    border.width: 1
-
-                    Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;anchors.centerIn: parent
-                        text: "⟳"
-                        color: restartQuickshellMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                        font.pixelSize: 20
-                    }
-
-                    MouseArea {
-                        id: restartQuickshellMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: switcherWindow.service.restartQuickshell()
-                        ShellToolTip {
-                            parent: restartQuickshellMouse
-                            visible: restartQuickshellMouse.containsMouse
-                            text: "Restart Quickshell"
-                        }
-                    }
+                SwitcherIconButton {
+                    visible: false
+                    buttonSize: 24
+                    glyph: "↻"
+                    tooltipText: "Reload Hyprland config"
+                    onClicked: switcherWindow.service.reloadHyprlandConfig()
                 }
 
                 Item {
@@ -1350,93 +1379,22 @@ RowLayout {
                     }
                 }
 
-                Rectangle {
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: qSysMonMouse.containsMouse ? "#273650" : "#161d2a"
-                    border.color: qSysMonMouse.containsMouse ? "#abc7ff" : "#2b364a"
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰻠"
-                        color: qSysMonMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 20
-                    }
-
-                    MouseArea {
-                        id: qSysMonMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: switcherWindow.service.openQSysMon()
-                        ShellToolTip {
-                            parent: qSysMonMouse
-                            visible: qSysMonMouse.containsMouse
-                            text: "QSysMon · System Monitor"
-                        }
-                    }
+                SwitcherIconButton {
+                    glyph: "󰻠"
+                    tooltipText: "QSysMon · System Monitor"
+                    onClicked: switcherWindow.service.openQSysMon()
                 }
 
-                Rectangle {
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: idleSettingsMouse.containsMouse ? "#273650" : "#161d2a"
-                    border.color: idleSettingsMouse.containsMouse ? "#abc7ff" : "#2b364a"
-                    border.width: 1
-
-                    Text {
-                        anchors.fill: parent
-                        text: "󰒓"
-                        color: idleSettingsMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 20
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                    MouseArea {
-                        id: idleSettingsMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: switcherWindow.service.openIdleConfig()
-                        ShellToolTip {
-                            parent: idleSettingsMouse
-                            visible: idleSettingsMouse.containsMouse
-                            text: "Settings"
-                        }
-                    }
+                SwitcherIconButton {
+                    glyph: "󰒓"
+                    tooltipText: "Settings"
+                    onClicked: switcherWindow.service.openIdleConfig()
                 }
 
-                Rectangle {
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: wallpaperMouse.containsMouse ? "#273650" : "#161d2a"
-                    border.color: wallpaperMouse.containsMouse ? "#abc7ff" : "#2b364a"
-                    border.width: 1
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰋩"
-                        color: wallpaperMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 20
-                    }
-                    MouseArea {
-                        id: wallpaperMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: switcherWindow.service.toggleWallpaperSelector()
-                        ShellToolTip {
-                            parent: wallpaperMouse
-                            visible: wallpaperMouse.containsMouse
-                            text: "Wallpaper"
-                        }
-                    }
+                SwitcherIconButton {
+                    glyph: "󰋩"
+                    tooltipText: "Wallpaper"
+                    onClicked: switcherWindow.service.toggleWallpaperSelector()
                 }
 
                 Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;text: "Session"
@@ -1469,7 +1427,7 @@ RowLayout {
 
                         Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;text: Qt.formatDateTime(switcherWindow.now, "dddd, dd MMM yy")
                             color: "#94a3b8"
-                            font.pixelSize: 10
+                            font.pixelSize: 9
                         }
     }
 
@@ -1488,31 +1446,9 @@ RowLayout {
 
     Component {
         id: compactSettingsButtonComponent
-        Rectangle {
-            implicitWidth: 22
-            implicitHeight: 22
-            radius: 6
-            color: hiddenSettingsMouse.containsMouse ? "#273650" : "#161d2a"
-            border.color: hiddenSettingsMouse.containsMouse ? "#abc7ff" : "#2b364a"
-            border.width: 1
-
-            Text {
-                anchors.fill: parent
-                text: "󰒓"
-                color: hiddenSettingsMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                font.family: "JetBrainsMono Nerd Font Mono"
-                font.pixelSize: 20
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-            }
-
-            MouseArea {
-                id: hiddenSettingsMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: switcherWindow.service.openIdleConfig()
-            }
+        SwitcherIconButton {
+            glyph: "󰒓"
+            onClicked: switcherWindow.service.openIdleConfig()
         }
     }
 
@@ -1522,6 +1458,25 @@ RowLayout {
             onTriggered: switcherWindow.requestSystemAction(action)
             action: "shutdown"
             glyph: "⏻"
+        }
+    }
+
+    Component {
+        id: compactSessionExtrasComponent
+        RowLayout {
+            spacing: 3
+
+            SystemActionButton {
+                onTriggered: switcherWindow.requestSystemAction(action)
+                action: "logout"
+                glyph: "⇥"
+            }
+
+            SystemActionButton {
+                onTriggered: switcherWindow.requestSystemAction(action)
+                action: "reboot"
+                glyph: "↻"
+            }
         }
     }
 
@@ -1731,15 +1686,20 @@ RowLayout {
                     sourceComponent: compactShutdownButtonComponent
                 }
 
+                // Extra session actions near power button in expanded one-row mode
                 Loader {
-                    id: compactAppsStripLoader
-                    active: !switcherWindow.service.showSwitcherSystemControls
+                    active: !switcherWindow.service.showSwitcherSystemControls && switcherWindow.showCompactHiddenButtons
+                    visible: active
+                    sourceComponent: compactSessionExtrasComponent
+                }
+
+                Item {
+                    id: compactStripSlot
                     visible: !switcherWindow.service.showSwitcherSystemControls
                     Layout.fillWidth: true
                     Layout.minimumWidth: 80
                     Layout.preferredWidth: 360
                     Layout.preferredHeight: 46
-                    sourceComponent: appsWorkspaceStripComponent
                 }
 
                 Loader {
@@ -1747,96 +1707,6 @@ RowLayout {
                     visible: switcherWindow.service.showSwitcherSystemControls
                     Layout.fillWidth: true
                     sourceComponent: optionalControlsSpacerComponent
-                }
-
-                // Compositor Chip
-                Loader {
-                    active: switcherWindow.service.showSwitcherSystemControls
-                    visible: switcherWindow.service.showSwitcherSystemControls
-                    Layout.preferredWidth: 22
-                    Layout.preferredHeight: 22
-                    sourceComponent: compositorIndicatorComponent
-                }
-
-                Rectangle {
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: gDictCalcHeaderMouse.containsMouse ? "#273650" : "#161d2a"
-                    border.color: gDictCalcHeaderMouse.containsMouse ? "#abc7ff" : "#2b364a"
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "?"
-                        color: gDictCalcHeaderMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 15
-                    }
-
-                    MouseArea {
-                        id: gDictCalcHeaderMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: switcherWindow.service.openGDictCalc("")
-                    }
-                }
-
-                Rectangle {
-                    Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: clipboardMouse.containsMouse ? "#273650" : "#161d2a"
-                    border.color: clipboardMouse.containsMouse ? "#abc7ff" : "#2b364a"
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰅍"
-                        color: clipboardMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 14
-                    }
-
-                    Rectangle {
-                        visible: switcherWindow.service.clipboardHistory.length > 0
-                        anchors.top: parent.top
-                        anchors.right: parent.right
-                        anchors.topMargin: -4
-                        anchors.rightMargin: -5
-                        width: Math.max(12, clipboardCount.implicitWidth + 5)
-                        height: 12
-                        radius: 6
-                        color: "#abc7ff"
-                        border.color: "#111722"
-                        border.width: 1
-
-                        Text {
-                            id: clipboardCount
-                            anchors.centerIn: parent
-                            text: switcherWindow.service.clipboardHistory.length > 99
-                                ? "99+" : String(switcherWindow.service.clipboardHistory.length)
-                            color: "#111722"
-                            font.family: "JetBrainsMono Nerd Font Mono"
-                            font.pixelSize: 7
-                            font.weight: Font.DemiBold
-                        }
-                    }
-
-                    MouseArea {
-                        id: clipboardMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: switcherWindow.service.openClipboardManager()
-                        ShellToolTip {
-                            parent: clipboardMouse
-                            visible: clipboardMouse.containsMouse
-                            text: "Clipboard Manager · " + switcherWindow.service.clipboardHistory.length + " items"
-                        }
-                    }
                 }
 
                 RowLayout {
@@ -1882,76 +1752,112 @@ RowLayout {
                 }
 
                 // Fullscreen control follows the column-width presets.
-                Rectangle {
+                SwitcherIconButton {
                     visible: switcherWindow.hasFocusedApp
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: fullscreenFocusedMouse.containsMouse ? "#273650" : "#161d2a"
-                    border.color: fullscreenFocusedMouse.containsMouse ? "#abc7ff" : "#2b364a"
-                    border.width: 1
+                    Layout.rightMargin: 9
+                    glyph: "⛶"
+                    glyphSize: 18
+                    onClicked: switcherWindow.toggleFocusedFullscreen()
+                }
 
-                    Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;anchors.centerIn: parent
-                        text: "⛶"
-                        color: fullscreenFocusedMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                        font.pixelSize: 18
+                RowLayout {
+                    visible: switcherWindow.showActionControls
+                    spacing: 3
+
+                    SwitcherIconButton {
+                        glyph: "󰘳"
+                        glyphSize: 16
+                        tooltipText: "Keybindings"
+                        onClicked: {
+                            if (switcherWindow.service.qBindkeyOpen)
+                                switcherWindow.service.closeQBindkey()
+                            else
+                                switcherWindow.service.openQBindkey()
+                        }
                     }
 
-                    MouseArea {
-                        id: fullscreenFocusedMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: switcherWindow.toggleFocusedFullscreen()
+                    SwitcherIconButton {
+                        glyph: "󰹑"
+                        glyphSize: 16
+                        tooltipText: "Screen Capture"
+                        onClicked: {
+                            if (switcherWindow.service.qTextPickerOpen)
+                                switcherWindow.service.qTextPickerOpen = false
+                            else
+                                switcherWindow.service.openQTextPicker()
+                        }
                     }
 
+                    SwitcherIconButton {
+                        glyph: ""
+                        glyphSize: 16
+                        tooltipText: "QNote"
+                        onClicked: {
+                            if (switcherWindow.service.qNoteOpen)
+                                switcherWindow.service.closeQNote()
+                            else
+                                switcherWindow.service.openQNote()
+                        }
+                    }
+
+                    SwitcherIconButton {
+                        glyph: "?"
+                        glyphSize: 15
+                        onClicked: switcherWindow.service.openGDictCalc("")
+                    }
+
+                    SwitcherIconButton {
+                        Layout.alignment: Qt.AlignVCenter
+                        glyph: "󰅍"
+                        glyphSize: 17
+                        activeHighlight: switcherWindow.service.clipboardHistory.length > 0
+                        tooltipText: "Clipboard Manager · " + switcherWindow.service.clipboardHistory.length + " items"
+                        onClicked: switcherWindow.service.openClipboardManager()
+                    }
+                }
+
+                SwitcherIconButton {
+                    visible: !switcherWindow.service.showSwitcherSystemControls
+                    glyph: switcherWindow.showCompactHiddenButtons ? ">" : "<"
+                    glyphSize: 16
+                    activeHighlight: switcherWindow.showCompactHiddenButtons
+                    tooltipText: switcherWindow.showCompactHiddenButtons ? "Hide extra buttons" : "Show hidden buttons"
+                    onClicked: {
+                        switcherWindow.showCompactHiddenButtons = !switcherWindow.showCompactHiddenButtons
+                        if (switcherWindow.showCompactHiddenButtons) {
+                            switcherWindow.service.refreshNetwork()
+                            switcherWindow.service.refreshBluetooth()
+                        }
+                    }
                 }
 
                 // Audio mixer
-                Rectangle {
-                    Layout.leftMargin: 9
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: volumeMouse.containsMouse ? "#273650"
-                        : (switcherWindow.service.volumeMuted ? "#32191f"
-                            : (switcherWindow.service.volumePercent >= 100 ? "#343124" : "#161d2a"))
-                    border.color: volumeMouse.containsMouse ? "#abc7ff"
-                        : (switcherWindow.service.volumeMuted ? "#8f3544"
-                            : (switcherWindow.service.volumePercent >= 100 ? "#d8c36f" : "#2b364a"))
-                    border.width: 1
-                    Text {
-                        anchors.centerIn: parent
-                        text: switcherWindow.service.volumeMuted ? "󰝟" : "󰕾"
-                        color: volumeMouse.containsMouse ? "#abc7ff"
-                            : (switcherWindow.service.volumeMuted ? "#a94753"
-                                : (switcherWindow.service.volumePercent >= 100 ? "#f0dd89" : "#8092ab"))
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 18
+                SwitcherIconButton {
+                    glyph: switcherWindow.service.volumeMuted ? "󰝟" : "󰕾"
+                    glyphSize: 18
+                    normalColor: switcherWindow.service.volumeMuted ? "#32191f"
+                        : (switcherWindow.service.volumePercent >= 100 ? "#343124" : "#161d2a")
+                    normalBorderColor: switcherWindow.service.volumeMuted ? "#8f3544"
+                        : (switcherWindow.service.volumePercent >= 100 ? "#d8c36f" : "#2b364a")
+                    normalGlyphColor: switcherWindow.service.volumeMuted ? "#a94753"
+                        : (switcherWindow.service.volumePercent >= 100 ? "#f0dd89" : "#8092ab")
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: function(mouse) {
+                        if (mouse.button === Qt.RightButton)
+                            switcherWindow.service.toggleVolumeMute()
+                        else
+                            switcherWindow.service.openVolumeControl()
                     }
-                    MouseArea {
-                        id: volumeMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: function(mouse) {
-                            if (mouse.button === Qt.RightButton)
-                                switcherWindow.service.toggleVolumeMute()
-                            else
-                                switcherWindow.service.openVolumeControl()
-                        }
-                        onWheel: function(event) {
-                            switcherWindow.service.adjustVolume(event.angleDelta.y > 0 ? 1 : -1)
-                            event.accepted = true
-                        }
+                    onWheeled: function(event) {
+                        switcherWindow.service.adjustVolume(event.angleDelta.y > 0 ? 1 : -1)
+                        event.accepted = true
                     }
                 }
 
                 // Backlight control follows volume.
                 Loader {
-                    active: switcherWindow.service.showSwitcherSystemControls
-                    visible: switcherWindow.service.showSwitcherSystemControls
+                    active: switcherWindow.showActionControls
+                    visible: switcherWindow.showActionControls
                     Layout.preferredWidth: 22
                     Layout.preferredHeight: 22
                     sourceComponent: brightnessIndicatorComponent
@@ -1959,8 +1865,8 @@ RowLayout {
 
                 // Bluetooth power toggle
                 Loader {
-                    active: switcherWindow.service.showSwitcherSystemControls
-                    visible: switcherWindow.service.showSwitcherSystemControls
+                    active: switcherWindow.showActionControls
+                    visible: switcherWindow.showActionControls
                     Layout.preferredWidth: 22
                     Layout.preferredHeight: 22
                     sourceComponent: bluetoothIndicatorComponent
@@ -1968,42 +1874,27 @@ RowLayout {
 
                 // Network status indicator
                 Loader {
-                    active: switcherWindow.service.showSwitcherSystemControls
-                    visible: switcherWindow.service.showSwitcherSystemControls
+                    active: switcherWindow.showActionControls
+                    visible: switcherWindow.showActionControls
                     Layout.preferredWidth: 22
                     Layout.preferredHeight: 22
                     sourceComponent: networkIndicatorComponent
                 }
 
-                Rectangle {
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: dndMouse.containsMouse ? "#273650" : (switcherWindow.service.doNotDisturb ? "#3a2935" : "#161d2a")
-                    border.color: switcherWindow.service.doNotDisturb ? "#ef8295" : (dndMouse.containsMouse ? "#abc7ff" : "#2b364a")
-                    border.width: 1
-
-                    Text {
-                        id: dndLabel
-                        anchors.centerIn: parent
-                        text: switcherWindow.service.doNotDisturb ? "󰂛" : "󰂚"
-                        color: switcherWindow.service.doNotDisturb ? "#ef8295" : (dndMouse.containsMouse ? "#abc7ff" : "#8092ab")
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 15
-                    }
-
-                    MouseArea {
-                        id: dndMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: function(mouse) {
-                            if (mouse.button === Qt.LeftButton)
-                                switcherWindow.service.notificationService.openCenter()
-                            else
-                                switcherWindow.service.notificationService.toggleDnd()
-                        }
+                SwitcherIconButton {
+                    glyph: switcherWindow.service.doNotDisturb ? "󰂛" : "󰂚"
+                    glyphSize: 15
+                    normalColor: switcherWindow.service.doNotDisturb ? "#3a2935" : "#161d2a"
+                    normalBorderColor: switcherWindow.service.doNotDisturb ? "#ef8295" : "#2b364a"
+                    hoverBorderColor: switcherWindow.service.doNotDisturb ? "#ef8295" : "#abc7ff"
+                    normalGlyphColor: switcherWindow.service.doNotDisturb ? "#ef8295" : "#8092ab"
+                    hoverGlyphColor: switcherWindow.service.doNotDisturb ? "#ef8295" : "#abc7ff"
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: function(mouse) {
+                        if (mouse.button === Qt.LeftButton)
+                            switcherWindow.service.notificationService.openCenter()
+                        else
+                            switcherWindow.service.notificationService.toggleDnd()
                     }
 
                     Rectangle {
@@ -2039,35 +1930,14 @@ RowLayout {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: switcherWindow.service.notificationService.openCenter()
                         }
-
                     }
                 }
 
-                Rectangle {
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 6
-                    color: switcherControlsMouse.containsMouse ? "#273650" : "#161d2a"
-                    border.color: switcherControlsMouse.containsMouse ? "#abc7ff" : "#2b364a"
-                    border.width: 1
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: switcherWindow.service.showSwitcherSystemControls ? "⌄" : "⌃"
-                        color: switcherControlsMouse.containsMouse ? "#abc7ff" : "#8092ab"
-                        font.family: "JetBrainsMono Nerd Font Mono"
-                        font.pixelSize: 18
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    MouseArea {
-                        id: switcherControlsMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: switcherWindow.toggleSwitcherSystemControls()
-                    }
+                SwitcherIconButton {
+                    id: switcherControlsButton
+                    glyph: switcherWindow.service.showSwitcherSystemControls ? "⌄" : "⌃"
+                    glyphSize: 18
+                    onClicked: switcherWindow.toggleSwitcherSystemControls()
                 }
 
             }
@@ -2080,13 +1950,12 @@ RowLayout {
                 sourceComponent: optionalControlsDividerComponent
             }
 
-            Loader {
-                id: fullAppsStripLoader
-                active: switcherWindow.service.showSwitcherSystemControls
+            Item {
+                id: fullStripSlot
                 visible: switcherWindow.service.showSwitcherSystemControls
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                sourceComponent: appsWorkspaceStripComponent
+                Layout.preferredHeight: 54
             }
 
             Loader {

@@ -9,6 +9,7 @@ PanelWindow {
     id: root
 
     required property var service
+    required property var idleService
 
     screen: Quickshell.screens[0]
     visible: true
@@ -29,7 +30,7 @@ PanelWindow {
 
     function positionOppositeFocusedWindow() {
         settingsTargetX = PanelPlacement.oppositeTargetX(service, root.screen.x,
-            root.width, card.width, 12)
+            root.width, card.width, 12, "qsetting")
     }
 
     function openFromOppositeSide() {
@@ -69,6 +70,7 @@ PanelWindow {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
         function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
+        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher() }
     }
 
     property bool clockPreviewVisible: false
@@ -184,7 +186,7 @@ PanelWindow {
             visible: root.clockPreviewVisible
             opacity: 1 - Math.max(root.clockPreviewFractureProgress, root.clockPreviewSlideProgress)
             scale: 1 - root.clockPreviewSlideProgress * 0.82
-            color: Qt.rgba(17 / 255, 23 / 255, 34 / 255, root.service.clockCardBackgroundOpacity / 100)
+            color: Qt.rgba(17 / 255, 23 / 255, 34 / 255, root.idleService.clockCardBackgroundOpacity / 100)
             border.color: "#3b4a63"
             border.width: 1
 
@@ -202,25 +204,25 @@ PanelWindow {
 
                     Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;Layout.fillWidth: true
                         text: Qt.formatDateTime(root.clockPreviewNow, "HH")
-                        color: root.service.idleClockTextColor
-                        font.pixelSize: root.service.idleClockTextSize * Math.min(1, clockPreviewCard.width / 442)
+                        color: root.idleService.idleClockTextColor
+                        font.pixelSize: root.idleService.idleClockTextSize * Math.min(1, clockPreviewCard.width / 442)
 horizontalAlignment: Text.AlignRight
                         verticalAlignment: Text.AlignVCenter
                     }
 
                     Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;Layout.preferredWidth: 30
                         text: ":"
-                        color: root.service.idleClockTextColor
+                        color: root.idleService.idleClockTextColor
                         opacity: root.clockPreviewColonVisible ? 1 : 0.18
-                        font.pixelSize: root.service.idleClockTextSize * 0.94 * Math.min(1, clockPreviewCard.width / 442)
+                        font.pixelSize: root.idleService.idleClockTextSize * 0.94 * Math.min(1, clockPreviewCard.width / 442)
 horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
 
                     Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;Layout.fillWidth: true
                         text: Qt.formatDateTime(root.clockPreviewNow, "mm")
-                        color: root.service.idleClockTextColor
-                        font.pixelSize: root.service.idleClockTextSize * Math.min(1, clockPreviewCard.width / 442)
+                        color: root.idleService.idleClockTextColor
+                        font.pixelSize: root.idleService.idleClockTextSize * Math.min(1, clockPreviewCard.width / 442)
 horizontalAlignment: Text.AlignLeft
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -229,7 +231,7 @@ horizontalAlignment: Text.AlignLeft
                 Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;Layout.fillWidth: true
                     Layout.bottomMargin: 14
                     text: Qt.formatDate(root.clockPreviewNow, "dddd, dd MMM yyyy")
-                    color: root.service.idleDateTextColor
+                    color: root.idleService.idleDateTextColor
 font.pixelSize: 17
                     horizontalAlignment: Text.AlignHCenter
                 }
@@ -262,6 +264,10 @@ font.pixelSize: 17
                 onClicked: {}
             }
 
+            CardCloseButton {
+                onClicked: root.closeCard()
+            }
+
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: 12
@@ -269,6 +275,7 @@ font.pixelSize: 17
 
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.rightMargin: 24
 
                     Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;Layout.fillWidth: true
                         text: "Settings"
@@ -276,33 +283,23 @@ font.pixelSize: 17
                         font.pixelSize: 14}
 
                     ShellButton {
-                        font.pixelSize: 10
-                        text: root.service.idleApplyProcess.running ? "Applying…" : "Apply"
-                        accent: true
-                        enabled: !root.service.idleApplyProcess.running
-                        onClicked: root.service.applyIdleSettings()
+                        id: restartShellButton
+                        font.pixelSize: 11
+                        text: "⟳ Restart"
+                        onClicked: root.service.restartQuickshell()
+                        ShellToolTip {
+                            parent: restartShellButton
+                            visible: restartShellButton.hovered
+                            text: "Restart Quickshell"
+                        }
                     }
 
-                    Rectangle {
-                        implicitWidth: 24
-                        implicitHeight: 24
-                        radius: 6
-                        color: closeMouse.containsMouse ? "#3b1e28" : "#161d2a"
-                        border.color: closeMouse.containsMouse ? "#ff6b81" : "#2b364a"
-
-                        Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;anchors.centerIn: parent
-                            text: "✕"
-                            color: closeMouse.containsMouse ? "#ffb3ba" : "#8092ab"
-                            font.pixelSize: 11
-                        }
-
-                        MouseArea {
-                            id: closeMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.closeCard()
-                        }
+                    ShellButton {
+                        font.pixelSize: 10
+                        text: root.idleService.idleApplyProcess.running ? "Applying…" : "Apply"
+                        accent: true
+                        enabled: !root.idleService.idleApplyProcess.running
+                        onClicked: root.idleService.applyIdleSettings()
                     }
                 }
                 Rectangle { Layout.fillWidth: true; height: 1; color: "#283448" }
@@ -318,25 +315,8 @@ font.pixelSize: 17
                         Layout.fillWidth: true
                         font.pixelSize: 10
                         text: "Use native IdleMonitor (disable hypridle)"
-                        checked: root.service.useNativeIdleMonitor
-                        onToggled: root.service.useNativeIdleMonitor = checked
-                    }
-
-                    ShellCheckBox {
-                        Layout.fillWidth: true
-                        font.pixelSize: 10
-                        text: "Compact clock on idle"
-                        checked: root.service.compactClockEnabled
-                        onToggled: root.service.compactClockEnabled = checked
-                    }
-                    ShellSpinBox {
-                        implicitHeight: 20
-                        font.pixelSize: 9
-                        Layout.fillWidth: true
-                        enabled: root.service.compactClockEnabled
-                        from: 1; to: 3600; editable: true
-                        value: root.service.compactClockTimeout
-                        onValueModified: root.service.compactClockTimeout = value
+                        checked: root.idleService.useNativeIdleMonitor
+                        onToggled: root.idleService.useNativeIdleMonitor = checked
                     }
 
                     ShellCheckBox {
@@ -344,43 +324,42 @@ font.pixelSize: 17
                         Layout.fillWidth: true
                         font.pixelSize: 10
                         text: "Compact clock during media playback"
-                        enabled: root.service.compactClockEnabled
-                        checked: root.service.compactClockOnMediaPlaying
-                        onToggled: root.service.compactClockOnMediaPlaying = checked
+                        checked: root.idleService.compactClockOnMediaPlaying
+                        onToggled: root.idleService.compactClockOnMediaPlaying = checked
                     }
 
                     ShellCheckBox {
                         Layout.fillWidth: true
                         font.pixelSize: 10
                         text: "Clock card on idle"
-                        checked: root.service.clockCardEnabled
-                        onToggled: root.service.clockCardEnabled = checked
+                        checked: root.idleService.clockCardEnabled
+                        onToggled: root.idleService.clockCardEnabled = checked
                     }
                     ShellSpinBox {
                         implicitHeight: 20
                         font.pixelSize: 9
                         Layout.fillWidth: true
-                        enabled: root.service.clockCardEnabled
+                        enabled: root.idleService.clockCardEnabled
                         from: 1; to: 3600; editable: true
-                        value: root.service.idleClockTimeout
-                        onValueModified: root.service.idleClockTimeout = value
+                        value: root.idleService.idleClockTimeout
+                        onValueModified: root.idleService.idleClockTimeout = value
                     }
 
                     ShellCheckBox {
                         Layout.fillWidth: true
                         font.pixelSize: 10
                         text: "Dim display on idle"
-                        checked: root.service.dimDisplayEnabled
-                        onToggled: root.service.dimDisplayEnabled = checked
+                        checked: root.idleService.dimDisplayEnabled
+                        onToggled: root.idleService.dimDisplayEnabled = checked
                     }
                     ShellSpinBox {
                         implicitHeight: 20
                         font.pixelSize: 9
                         Layout.fillWidth: true
-                        enabled: root.service.dimDisplayEnabled
+                        enabled: root.idleService.dimDisplayEnabled
                         from: 1; to: 3600; editable: true
-                        value: root.service.idleDimTimeout
-                        onValueModified: root.service.idleDimTimeout = value
+                        value: root.idleService.idleDimTimeout
+                        onValueModified: root.idleService.idleDimTimeout = value
                     }
 
                     Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light; text: "Turn display off"; color: "#dce5f2"; font.pixelSize: 10 }
@@ -389,8 +368,8 @@ font.pixelSize: 17
                         font.pixelSize: 9
                         Layout.fillWidth: true
                         from: 1; to: 3600; editable: true
-                        value: root.service.idleDisplayOffTimeout
-                        onValueModified: root.service.idleDisplayOffTimeout = value
+                        value: root.idleService.idleDisplayOffTimeout
+                        onValueModified: root.idleService.idleDisplayOffTimeout = value
                     }
 
                     Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light; text: "Lock screen"; color: "#dce5f2"; font.pixelSize: 10 }
@@ -399,8 +378,8 @@ font.pixelSize: 17
                         font.pixelSize: 9
                         Layout.fillWidth: true
                         from: 1; to: 3600; editable: true
-                        value: root.service.idleLockTimeout
-                        onValueModified: root.service.idleLockTimeout = value
+                        value: root.idleService.idleLockTimeout
+                        onValueModified: root.idleService.idleLockTimeout = value
                     }
 
                     Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light; text: "Show on Empty Workspace"; color: "#dce5f2"; font.pixelSize: 10 }
@@ -409,11 +388,11 @@ font.pixelSize: 17
                         Layout.fillWidth: true
                         font.pixelSize: 9
                         model: ["Nothing", "Clock card", "AppSwitcher", "Calendar"]
-                        currentIndex: root.service.emptyWorkspaceAction === "clock" ? 1
-                            : (root.service.emptyWorkspaceAction === "switcher" ? 2
-                            : (root.service.emptyWorkspaceAction === "calendar" ? 3 : 0))
+                        currentIndex: root.idleService.emptyWorkspaceAction === "clock" ? 1
+                            : (root.idleService.emptyWorkspaceAction === "switcher" ? 2
+                            : (root.idleService.emptyWorkspaceAction === "calendar" ? 3 : 0))
                         onActivated: function(index) {
-                            root.service.selectEmptyWorkspaceAction(["none", "clock", "switcher", "calendar"][index])
+                            var act = ["none", "clock", "switcher", "calendar"][index]; root.idleService.emptyWorkspaceAction = act; root.service.selectEmptyWorkspaceAction(act)
                         }
                     }
 
@@ -439,13 +418,13 @@ font.pixelSize: 17
                         Layout.fillWidth: true
                         implicitHeight: 20
                         font.pixelSize: 9
-                        text: root.service.localWeatherLocation
+                        text: root.idleService.localWeatherLocation
                         placeholderText: "City, region or country"
                         maximumLength: 128
                         onEditingFinished: {
                             var place = text.trim()
-                            if (place.length) root.service.localWeatherLocation = place
-                            else text = root.service.localWeatherLocation
+                            if (place.length) root.idleService.localWeatherLocation = place
+                            else text = root.idleService.localWeatherLocation
                         }
                     }
                 }
@@ -464,15 +443,15 @@ font.pixelSize: 17
                         Layout.preferredWidth: 150
                         implicitHeight: 20
                         font.pixelSize: 9
-                        text: root.service.iconTheme
+                        text: root.idleService.iconTheme
                         placeholderText: "Suru++"
                         maximumLength: 64
                         onEditingFinished: {
                             var value = text.trim()
                             if (/^[A-Za-z0-9._ +()-]+$/.test(value)) {
-                                root.service.iconTheme = value
+                                root.idleService.iconTheme = value
                             } else {
-                                text = root.service.iconTheme
+                                text = root.idleService.iconTheme
                             }
                         }
                     }
@@ -493,15 +472,27 @@ font.pixelSize: 17
                         Layout.alignment: Qt.AlignLeft
                         font.pixelSize: 10
                         text: "Show RSS"
-                        checked: root.service.showRssUsage
-                        onToggled: root.service.showRssUsage = checked
+                        checked: root.idleService.showRssUsage
+                        onToggled: root.idleService.showRssUsage = checked
                     }
-                    ShellCheckBox {
-                        Layout.alignment: Qt.AlignLeft
-                        font.pixelSize: 10
-                        text: "Auto-hide"
-                        checked: root.service.autoHideAppSwitcherOnPointerLeave
-                        onToggled: root.service.autoHideAppSwitcherOnPointerLeave = checked
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Text {
+                            font.family: "JetBrainsMono Nerd Font Mono"
+                            font.weight: Font.Light
+                            text: "Auto-hide (s)"
+                            color: "#dce5f2"
+                            font.pixelSize: 10
+                        }
+                        ShellSpinBox {
+                            implicitHeight: 20
+                            font.pixelSize: 9
+                            Layout.fillWidth: true
+                            from: 0; to: 60; editable: true
+                            value: root.idleService.appSwitcherAutoHideTimeout
+                            onValueModified: root.idleService.appSwitcherAutoHideTimeout = value
+                        }
                     }
 
                 }
@@ -519,8 +510,8 @@ font.pixelSize: 17
                             font.pixelSize: 9
                             Layout.fillWidth: true
                             from: 10; to: 100; editable: true
-                            value: root.service.columnWidthSmall
-                            onValueModified: root.service.columnWidthSmall = value
+                            value: root.idleService.columnWidthSmall
+                            onValueModified: root.idleService.columnWidthSmall = value
                         }
                     }
 
@@ -533,8 +524,8 @@ font.pixelSize: 17
                             font.pixelSize: 9
                             Layout.fillWidth: true
                             from: 10; to: 100; editable: true
-                            value: root.service.columnWidthMedium
-                            onValueModified: root.service.columnWidthMedium = value
+                            value: root.idleService.columnWidthMedium
+                            onValueModified: root.idleService.columnWidthMedium = value
                         }
                     }
 
@@ -547,8 +538,8 @@ font.pixelSize: 17
                             font.pixelSize: 9
                             Layout.fillWidth: true
                             from: 10; to: 100; editable: true
-                            value: root.service.columnWidthLarge
-                            onValueModified: root.service.columnWidthLarge = value
+                            value: root.idleService.columnWidthLarge
+                            onValueModified: root.idleService.columnWidthLarge = value
                         }
                     }
                 }
@@ -578,20 +569,20 @@ font.pixelSize: 17
                         Layout.fillWidth: true
                         font.pixelSize: 10
                         text: "Shattered Glass"
-                        checked: root.service.clockShatterAnimationEnabled
+                        checked: root.idleService.clockShatterAnimationEnabled
                         onToggled: {
-                            root.service.clockShatterAnimationEnabled = checked
-                            if (checked) root.service.clockSlideAnimationEnabled = false
+                            root.idleService.clockShatterAnimationEnabled = checked
+                            if (checked) root.idleService.clockSlideAnimationEnabled = false
                         }
                     }
                     ShellCheckBox {
                         Layout.fillWidth: true
                         font.pixelSize: 10
                         text: "Slide"
-                        checked: root.service.clockSlideAnimationEnabled
+                        checked: root.idleService.clockSlideAnimationEnabled
                         onToggled: {
-                            root.service.clockSlideAnimationEnabled = checked
-                            if (checked) root.service.clockShatterAnimationEnabled = false
+                            root.idleService.clockSlideAnimationEnabled = checked
+                            if (checked) root.idleService.clockShatterAnimationEnabled = false
                         }
                     }
                 }
@@ -610,7 +601,7 @@ font.pixelSize: 17
                         width: 20
                         height: 20
                         radius: 6
-                        color: root.service.idleClockTextColor
+                        color: root.idleService.idleClockTextColor
                         border.color: "#64748b"
                     }
 
@@ -622,14 +613,14 @@ font.pixelSize: 17
                         id: colorField
                         Layout.preferredWidth: 72
                         Layout.minimumWidth: 60
-                        text: root.service.idleClockTextColor
+                        text: root.idleService.idleClockTextColor
                         placeholderText: "#e2e8f0"
                         maximumLength: 7
                         onEditingFinished: {
                             if (/^#[0-9a-fA-F]{6}$/.test(text)) {
-                                root.service.idleClockTextColor = text
+                                root.idleService.idleClockTextColor = text
                             } else {
-                                text = root.service.idleClockTextColor
+                                text = root.idleService.idleClockTextColor
                             }
                         }
                     }
@@ -642,7 +633,7 @@ font.pixelSize: 17
                         width: 20
                         height: 20
                         radius: 6
-                        color: root.service.idleDateTextColor
+                        color: root.idleService.idleDateTextColor
                         border.color: "#64748b"
                     }
                     ShellTextField {
@@ -651,14 +642,14 @@ font.pixelSize: 17
                         id: dateColorField
                         Layout.preferredWidth: 72
                         Layout.minimumWidth: 60
-                        text: root.service.idleDateTextColor
+                        text: root.idleService.idleDateTextColor
                         placeholderText: "#94a3b8"
                         maximumLength: 7
                         onEditingFinished: {
                             if (/^#[0-9a-fA-F]{6}$/.test(text)) {
-                                root.service.idleDateTextColor = text
+                                root.idleService.idleDateTextColor = text
                             } else {
-                                text = root.service.idleDateTextColor
+                                text = root.idleService.idleDateTextColor
                             }
                         }
                     }
@@ -677,8 +668,8 @@ font.pixelSize: 17
                             font.pixelSize: 9
                             Layout.fillWidth: true
                             from: 32; to: 160; editable: true
-                            value: root.service.idleClockTextSize
-                            onValueModified: root.service.idleClockTextSize = value
+                            value: root.idleService.idleClockTextSize
+                            onValueModified: root.idleService.idleClockTextSize = value
                         }
                     }
 
@@ -691,8 +682,8 @@ font.pixelSize: 17
                             font.pixelSize: 9
                             Layout.fillWidth: true
                             from: 12; to: 72; editable: true
-                            value: root.service.compactClockTextSize
-                            onValueModified: root.service.compactClockTextSize = value
+                            value: root.idleService.compactClockTextSize
+                            onValueModified: root.idleService.compactClockTextSize = value
                         }
                     }
 
@@ -705,8 +696,8 @@ font.pixelSize: 17
                             font.pixelSize: 9
                             Layout.fillWidth: true
                             from: 0; to: 100; editable: true
-                            value: root.service.clockCardBackgroundOpacity
-                            onValueModified: root.service.clockCardBackgroundOpacity = value
+                            value: root.idleService.clockCardBackgroundOpacity
+                            onValueModified: root.idleService.clockCardBackgroundOpacity = value
                         }
                     }
                 }
@@ -717,8 +708,8 @@ font.pixelSize: 17
                     Layout.fillWidth: true
 
                     Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;Layout.fillWidth: true
-                        text: root.service.idleApplyStatus
-                        color: root.service.idleApplyStatus.indexOf("Could not") === 0 ? "#ffb4ab" : "#94a3b8"
+                        text: root.idleService.idleApplyStatus
+                        color: root.idleService.idleApplyStatus.indexOf("Could not") === 0 ? "#ffb4ab" : "#94a3b8"
                         font.pixelSize: 9
                         elide: Text.ElideRight
                     }
@@ -728,6 +719,11 @@ font.pixelSize: 17
     }
 
     Component.onCompleted: {
+        if (service && service.registerCardPlacement) {
+            service.registerCardPlacement("qsetting", function() {
+                return { visible: root.visible, width: card.width, x: root.settingsCardX }
+            })
+        }
         service.raiseCardModule("settings")
         openFromOppositeSide()
         Qt.callLater(function() { keyCatcher.forceActiveFocus() })

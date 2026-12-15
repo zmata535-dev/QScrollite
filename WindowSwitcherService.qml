@@ -1,8 +1,8 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "PanelPlacement.js" as PanelPlacement
 import Quickshell.Services.Mpris
-import Quickshell.Wayland
 
 QtObject {
     id: service
@@ -12,13 +12,23 @@ QtObject {
     property var pendingNotificationSender: null
     property bool open: false
     property bool appSwitcherHovered: false
+    property bool appSwitcherTriggerHovered: false
     property bool appSwitcherClosePending: false
     property int volumePercent: 0
     property bool volumeMuted: false
     property bool volumeOsdVisible: false
     property int brightnessPercent: 0
     property bool brightnessOsdVisible: false
+    property bool networkOpen: false
     property bool networkConnected: false
+    property string networkSummary: ""
+    property string networkType: ""
+    property bool wifiEnabled: true
+    property bool networkScanning: false
+    property bool networkBusy: false
+    property string networkMessage: ""
+    property var networkDevices: []
+    property var wifiNetworks: []
     property bool bluetoothOpen: false
     property bool bluetoothScanning: false
     property bool bluetoothPowered: false
@@ -40,15 +50,64 @@ QtObject {
     property bool gDictCalcOpen: false
     property string raisedCardModule: ""
     property bool forceCardsRight: false
+    property bool forceCardsLeft: false
+    property bool spreadCardsMode: false
+    property var _cardGetters: ({})
+    property var _spreadTargets: ({})
     signal moveCardsRightRequested()
-    onActiveWindowIdChanged: forceCardsRight = false
+    signal moveCardsLeftRequested()
+    onActiveWindowIdChanged: {
+        forceCardsRight = false
+        forceCardsLeft = false
+        spreadCardsMode = false
+    }
+    function registerCardPlacement(panelId, getter) {
+        _cardGetters[panelId] = getter
+    }
     function moveOpenCardsToRight() {
+        forceCardsLeft = false
+        spreadCardsMode = false
         forceCardsRight = true
         moveCardsRightRequested()
     }
-    property string gDictCalcInitialQuery: ""
-    property string gDictCalcSavedExpression: ""
+    function moveOpenCardsToLeft() {
+        forceCardsRight = false
+        spreadCardsMode = false
+        forceCardsLeft = true
+        moveCardsLeftRequested()
+    }
+    function moveOpenCardsToBestView(screenX, screenWidth) {
+        forceCardsRight = false
+        forceCardsLeft = false
+        var openCards = []
+        for (var id in _cardGetters) {
+            if (!Object.prototype.hasOwnProperty.call(_cardGetters, id)) continue
+            var info = _cardGetters[id]()
+            if (info && info.visible && Number(info.width) > 0) {
+                openCards.push({
+                    id: id,
+                    width: Number(info.width),
+                    x: Number(info.x || 0)
+                })
+            }
+        }
+        if (openCards.length <= 1) {
+            spreadCardsMode = false
+            _spreadTargets = ({})
+            moveCardsRightRequested()
+            return
+        }
+        openCards.sort(function(a, b) {
+            if (Math.abs(a.x - b.x) > 1) return a.x - b.x
+            return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)
+        })
+        _spreadTargets = PanelPlacement.computeSpreadTargets(this, openCards, screenX, screenWidth, 12, 12)
+        spreadCardsMode = true
+        moveCardsRightRequested()
+    }
+    property var sessionService: null
     property bool qSysMonOpen: false
+    property bool qBindkeyOpen: false
     property bool qNoteOpen: false
     property string pendingClipboardNoteText: ""
     property alias qNoteNotes: qNoteStore.notes
@@ -59,73 +118,46 @@ QtObject {
     property bool clipboardOpen: false
     property bool qTextPickerOpen: false
     property bool qTextPickerCapturing: false
+    property bool colorPickerActive: false
+    property string lastPickedColor: ""
+    property bool qTextPickerRefining: false
+    property bool qTextPickerStacked: false
     property bool qTextPickerCancelRequested: false
     property string qTextPickerResult: ""
-    property string qTextPickerStatus: "Select a screen region to extract text."
-    property alias clipboardHistory: clipboardHistoryStore.history
-    property bool clipboardStorageReady: false
+    property string qTextPickerImagePath: ""
+    property int qTextPickerImageVersion: 0
+    property string qTextPickerStatus: "Capture a screen region to save an image or extract text."
+    readonly property string qTextPickerDefaultCapturePath: (Quickshell.env("XDG_CACHE_HOME") || ((Quickshell.env("HOME") || "") + "/.cache")) + "/qscrollite/qtextpicker/capture.png"
+    property var clipboardHistory: []
     property bool calendarOpen: false
     property bool calendarPending: false
     property bool clockOpen: false
     property bool clockOpenAllowedDuringPlayback: false
-    property bool compactClockOpen: false
     property var clockNow: new Date()
     property bool clockColonVisible: true
-    property int clockTickCount: 0
-    property bool compactClockPending: false
-    property bool compactClockClosing: false
-    property bool compactClockCloseToCenter: false
-    property bool compactClockClockHovered: false
-    property bool compactClockControlsHovered: false
-    readonly property bool compactClockCardHovered:
-        compactClockClockHovered || compactClockControlsHovered
-    property var compactClockPointerExitTimer: Timer {
-        interval: 240
-        repeat: false
-        onTriggered: {
-            if (!service.compactClockCardHovered)
-                service.closeCompactClock();
-        }
-    }
     property bool clockCloseRequested: false
     property bool clockSlideCloseRequested: false
     property bool idleConfigOpen: false
-    property string idleApplyStatus: ""
-    property alias idleClockTimeout: idleSettings.clockTimeout
-    property alias compactClockTimeout: idleSettings.compactClockTimeout
-    property alias compactClockEnabled: idleSettings.compactClockEnabled
-    property alias compactClockOnMediaPlaying: idleSettings.compactClockOnMediaPlaying
-    property alias clockCardEnabled: idleSettings.clockCardEnabled
-    property alias dimDisplayEnabled: idleSettings.dimDisplayEnabled
-    property alias useNativeIdleMonitor: idleSettings.useNativeIdleMonitor
-    property bool nativeDisplayDimmed: false
-    property bool nativeDisplayOff: false
-    onCompactClockEnabledChanged: {
-        if (!compactClockEnabled) {
-            compactClockOpenTimer.stop();
-            compactClockPending = false;
-            closeCompactClock();
-        }
-    }
+    property int idleClockTimeout: 9
+    property bool compactClockOnMediaPlaying: false
+    property bool clockCardEnabled: true
+    property bool useNativeIdleMonitor: false
+    property bool externalCompactClockBusy: false
     onClockCardEnabledChanged: {
         if (!clockCardEnabled) {
             clockOpenTimer.stop();
             if (clockOpen) requestClockClose();
         }
     }
-    property alias idleDimTimeout: idleSettings.dimTimeout
-    property alias idleDisplayOffTimeout: idleSettings.displayOffTimeout
-    property alias idleLockTimeout: idleSettings.lockTimeout
-    property alias idleClockTextColor: idleSettings.clockTextColor
-    property alias idleDateTextColor: idleSettings.dateTextColor
-    property alias localWeatherLocation: idleSettings.localWeatherLocation
-    property alias idleClockTextSize: idleSettings.clockTextSize
-    property alias compactClockTextSize: idleSettings.compactClockTextSize
-    property alias iconTheme: idleSettings.iconTheme
-    property alias clockCardBackgroundOpacity: idleSettings.clockCardBackgroundOpacity
-    property alias clockShatterAnimationEnabled: idleSettings.clockShatterAnimationEnabled
-    property alias clockSlideAnimationEnabled: idleSettings.clockSlideAnimationEnabled
-    property alias showRssUsage: idleSettings.showRssUsage
+    property int idleLockTimeout: 26
+    property string idleClockTextColor: "#e2e8f0"
+    property string idleDateTextColor: "#94a3b8"
+    property string localWeatherLocation: "Jakarta"
+    property int idleClockTextSize: 96
+    property int clockCardBackgroundOpacity: 100
+    property bool clockShatterAnimationEnabled: true
+    property bool clockSlideAnimationEnabled: false
+    property bool showRssUsage: false
     property alias showSwitcherSystemControls: switcherUiSettings.showSystemControls
     onShowSwitcherSystemControlsChanged: {
         if (showSwitcherSystemControls && open) {
@@ -136,13 +168,13 @@ QtObject {
             networkReadProcess.running = false
         }
     }
-    property alias emptyWorkspaceAction: idleSettings.emptyWorkspaceAction
-    property alias autoHideAppSwitcherOnPointerLeave: idleSettings.autoHideAppSwitcherOnPointerLeave
+    property string emptyWorkspaceAction: "none"
+    property int appSwitcherAutoHideTimeout: 2
     onEmptyWorkspaceActionChanged: lastEmptyWorkspaceKey = ""
     property alias pinnedApps: pinnedAppsStore.pinnedApps
-    property alias columnWidthSmall: idleSettings.columnWidthSmall
-    property alias columnWidthMedium: idleSettings.columnWidthMedium
-    property alias columnWidthLarge: idleSettings.columnWidthLarge
+    property int columnWidthSmall: 50
+    property int columnWidthMedium: 69
+    property int columnWidthLarge: 92
     property bool previewOnHover: false
     property var workspaces: []
     property var hoveredWindow: null
@@ -150,8 +182,22 @@ QtObject {
     property string activeWindowId: ""
     property string activeWorkspaceId: ""
     property bool activeWorkspaceEmpty: false
-    property string pendingEmptyWorkspaceClose: ""
     property string lastEmptyWorkspaceKey: ""
+    readonly property bool emptyWorkspaceModuleBlocked:
+        (emptyWorkspaceAction !== "switcher" && open) ||
+        appMenuOpen || appMenuPending ||
+        gDictCalcOpen || qSysMonOpen || networkOpen || bluetoothOpen ||
+        calendarOpen || calendarPending || calendarTimer.running ||
+        clockOpen || clockOpenTimer.running ||
+        qNoteOpen || clipboardOpen ||
+        qTextPickerOpen || qTextPickerCapturing || colorPickerActive ||
+        idleConfigOpen || wallpaperToggleTimer.running ||
+        (!!wallpaperService && wallpaperService.selectorOpen) ||
+        (!!notificationService && notificationService.notificationCenterOpen)
+    onEmptyWorkspaceModuleBlockedChanged: {
+        if (!emptyWorkspaceModuleBlocked && activeWorkspaceEmpty && emptyWorkspaceAction !== "none")
+            Qt.callLater(refreshEmptyWorkspaceActionSelection);
+    }
     property bool isRefreshing: false
     property bool refreshPending: false
     property var emptyWorkspaceSelectionTimer: Timer {
@@ -167,148 +213,6 @@ QtObject {
 
     readonly property int unreadNotificationCount: notificationService ? notificationService.unread.length : 0
     readonly property bool doNotDisturb: notificationService ? notificationService.doNotDisturb : false
-
-    property var mediaPlaybackIdleMonitor: IdleMonitor {
-        id: mediaPlaybackIdleMonitor
-        enabled: service.compactClockEnabled && service.compactClockOnMediaPlaying && service.hasPlayingMedia()
-        timeout: service.compactClockTimeout
-        respectInhibitors: false
-        onIsIdleChanged: {
-            if (!service.compactClockEnabled || !service.compactClockOnMediaPlaying || !service.hasPlayingMedia())
-                return
-            if (isIdle)
-                service.requestCompactClock()
-            else if (service.compactClockOpen || service.compactClockPending)
-                service.closeCompactClock()
-        }
-    }
-
-    property var nativeCompactClockIdleMonitor: IdleMonitor {
-        enabled: service.useNativeIdleMonitor && service.compactClockEnabled
-        timeout: Math.max(1, Number(service.compactClockTimeout) || 3)
-        respectInhibitors: true
-        onIsIdleChanged: {
-            if (!service.useNativeIdleMonitor || !service.compactClockEnabled) return
-            if (isIdle) {
-                if (!service.idleConfigOpen && !service.clockOpen &&
-                        !(service.compactClockOnMediaPlaying && service.hasPlayingMedia()))
-                    service.requestCompactClock()
-            } else {
-                service.closeClockOnActivity()
-            }
-        }
-    }
-
-    property var nativeClockCardIdleMonitor: IdleMonitor {
-        enabled: service.useNativeIdleMonitor && service.clockCardEnabled
-        timeout: Math.max(1, Number(service.idleClockTimeout) || 9)
-        respectInhibitors: true
-        onIsIdleChanged: {
-            if (!service.useNativeIdleMonitor || !service.clockCardEnabled) return
-            if (isIdle) {
-                if (!service.idleConfigOpen && !service.clockOpen &&
-                        !(service.compactClockOnMediaPlaying && service.hasPlayingMedia()))
-                    service.openClock()
-            } else {
-                service.closeClockOnActivity()
-            }
-        }
-    }
-
-    property var nativeDimIdleMonitor: IdleMonitor {
-        enabled: service.useNativeIdleMonitor && service.dimDisplayEnabled
-        timeout: Math.max(1, Number(service.idleDimTimeout) || 15)
-        respectInhibitors: true
-        onIsIdleChanged: {
-            if (!service.useNativeIdleMonitor) return
-            if (isIdle) {
-                if (service.dimDisplayEnabled && !service.hasPlayingMedia()) {
-                    service.nativeDisplayDimmed = true
-                    Quickshell.execDetached(["brightnessctl", "-s", "set", "10%"])
-                }
-            } else if (service.nativeDisplayDimmed) {
-                service.nativeDisplayDimmed = false
-                Quickshell.execDetached(["brightnessctl", "-r"])
-            }
-        }
-    }
-
-    property var nativeDisplayOffIdleMonitor: IdleMonitor {
-        enabled: service.useNativeIdleMonitor
-        timeout: Math.max(1, Number(service.idleDisplayOffTimeout) || 21)
-        respectInhibitors: true
-        onIsIdleChanged: {
-            if (!service.useNativeIdleMonitor) return
-            if (isIdle) {
-                if (!service.hasPlayingMedia()) {
-                    service.nativeDisplayOff = true
-                    Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"disable\" })"])
-                }
-            } else if (service.nativeDisplayOff) {
-                service.nativeDisplayOff = false
-                Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.dpms({ action = \"enable\" })"])
-            }
-        }
-    }
-
-    property var nativeLockIdleMonitor: IdleMonitor {
-        enabled: service.useNativeIdleMonitor
-        timeout: Math.max(1, Number(service.idleLockTimeout) || 26)
-        respectInhibitors: true
-        onIsIdleChanged: {
-            if (!service.useNativeIdleMonitor) return
-            if (isIdle && !service.hasPlayingMedia()) {
-                Quickshell.execDetached(["bash", "-c", "pidof hyprlock >/dev/null || exec hyprlock"])
-            }
-        }
-    }
-
-    property var idleSettingsFile: FileView {
-        id: idleSettingsFile
-        path: (Quickshell.env("HOME") || "") + "/.config/quickshell/idle-settings.json"
-        onLoaded: {
-            if (service.useNativeIdleMonitor) {
-                Quickshell.execDetached(["pkill", "-x", "hypridle"])
-            }
-        }
-        onAdapterUpdated: {
-            writeAdapter();
-            service.idleApplyStatus = "Pending changes — press Apply";
-        }
-        onSaveFailed: function(error) {
-            service.idleApplyStatus = "Could not save settings"
-            console.warn("[IdleSettings] Save failed:", error)
-        }
-
-        JsonAdapter {
-            id: idleSettings
-            property int clockTimeout: 9
-            property int compactClockTimeout: 3
-            property bool compactClockEnabled: true
-            property bool compactClockOnMediaPlaying: false
-            property bool clockCardEnabled: true
-            property bool dimDisplayEnabled: true
-            property bool useNativeIdleMonitor: false
-            property int dimTimeout: 15
-            property int displayOffTimeout: 21
-            property int lockTimeout: 26
-            property string clockTextColor: "#e2e8f0"
-            property string dateTextColor: "#94a3b8"
-            property string localWeatherLocation: "Jakarta"
-            property string iconTheme: "Suru++"
-            property int clockTextSize: 96
-            property int compactClockTextSize: 36
-            property int clockCardBackgroundOpacity: 100
-            property bool clockShatterAnimationEnabled: true
-            property bool clockSlideAnimationEnabled: false
-            property bool showRssUsage: false
-            property string emptyWorkspaceAction: "none"
-            property bool autoHideAppSwitcherOnPointerLeave: false
-            property int columnWidthSmall: 50
-            property int columnWidthMedium: 69
-            property int columnWidthLarge: 92
-        }
-    }
 
     property var switcherUiSettingsFile: FileView {
         id: switcherUiSettingsFile
@@ -387,30 +291,6 @@ QtObject {
         }
     }
 
-    property var clipboardHistoryFile: FileView {
-        id: clipboardHistoryFile
-        path: (Quickshell.env("HOME") || "") + "/.config/quickshell/clipboard-history.json"
-        blockWrites: true
-        onLoaded: {
-            service.clipboardStorageReady = true
-            service.rememberClipboardText(Quickshell.clipboardText)
-        }
-        onLoadFailed: function(error) {
-            console.warn("[Clipboard] History load failed:", error)
-            service.clipboardStorageReady = true
-            service.rememberClipboardText(Quickshell.clipboardText)
-        }
-        onAdapterUpdated: {
-            if (service.clipboardStorageReady) writeAdapter()
-        }
-        onSaveFailed: function(error) { console.warn("[Clipboard] History save failed:", error) }
-
-        JsonAdapter {
-            id: clipboardHistoryStore
-            property var history: []
-        }
-    }
-
     property var qTextPickerCaptureProcess: Process {
         id: qTextPickerCaptureProcess
         command: [(Quickshell.env("HOME") || "") + "/.config/quickshell/bin/qtextpicker-capture"]
@@ -418,7 +298,10 @@ QtObject {
         stdout: StdioCollector { id: qTextPickerCaptureOutput }
         stderr: StdioCollector { id: qTextPickerCaptureError }
         onExited: function(exitCode) {
+            var wasRefining = service.qTextPickerRefining
             service.qTextPickerCapturing = false
+            service.qTextPickerRefining = false
+            service.raisedCardModule = "qtextpicker"
             service.qTextPickerOpen = true
             if (service.qTextPickerCancelRequested) {
                 service.qTextPickerCancelRequested = false
@@ -426,37 +309,86 @@ QtObject {
                 return
             }
             if (exitCode === 0) {
-                service.qTextPickerResult = String(qTextPickerCaptureOutput.text || "").trim()
-                service.qTextPickerStatus = service.qTextPickerResult
-                    ? "Text captured. Review it, then copy if needed."
-                    : "No text detected. " + String(qTextPickerCaptureError.text || "")
+                if (!wasRefining) {
+                    service.qTextPickerImagePath = service.qTextPickerDefaultCapturePath
+                    service.qTextPickerImageVersion += 1
+                }
+                var rawText = String(qTextPickerCaptureOutput.text || "").trim()
+                var finalText = wasRefining ? service.cleanOcrText(rawText || service.qTextPickerResult) : rawText
+                if (finalText || !wasRefining)
+                    service.qTextPickerResult = finalText
+                var stderrDetail = String(qTextPickerCaptureError.text || "").trim()
+                if (wasRefining) {
+                    service.qTextPickerStatus = service.qTextPickerResult
+                        ? "Refined OCR text (2x contrast pass + cleanup)."
+                        : (stderrDetail || "Refine finished with no text detected.")
+                } else {
+                    service.qTextPickerStatus = service.qTextPickerResult
+                        ? "Captured image and text. Review, refine, or copy."
+                        : (stderrDetail ? stderrDetail : "Captured image (no text detected).")
+                }
             } else {
                 service.qTextPickerStatus = String(qTextPickerCaptureError.text || "").trim()
-                    || (exitCode === 130 ? "Selection cancelled." : "Text capture failed.")
+                    || (exitCode === 130 ? "Selection cancelled." : (wasRefining ? "Refine failed." : "Capture failed."))
+            }
+        }
+    }
+
+    property var qTextPickerImageCopyProcess: Process {
+        id: qTextPickerImageCopyProcess
+        running: false
+        stderr: StdioCollector { id: qTextPickerImageCopyError }
+        onExited: function(exitCode) {
+            if (exitCode === 0) {
+                service.qTextPickerStatus = "Image copied to clipboard."
+            } else {
+                service.qTextPickerStatus = String(qTextPickerImageCopyError.text || "").trim()
+                    || "Could not copy image (requires wl-copy)."
+            }
+        }
+    }
+
+    property var qTextPickerImageSaveProcess: Process {
+        id: qTextPickerImageSaveProcess
+        running: false
+        stdout: StdioCollector { id: qTextPickerImageSaveOut }
+        stderr: StdioCollector { id: qTextPickerImageSaveError }
+        onExited: function(exitCode) {
+            if (exitCode === 0) {
+                var saved = String(qTextPickerImageSaveOut.text || "").trim()
+                service.qTextPickerStatus = saved ? ("Saved image to " + saved) : "Image saved to ~/Pictures."
+            } else {
+                service.qTextPickerStatus = String(qTextPickerImageSaveError.text || "").trim()
+                    || "Could not save image."
+            }
+        }
+    }
+
+    property var colorPickerProcess: Process {
+        id: colorPickerProcess
+        command: [(Quickshell.env("HOME") || "") + "/.config/quickshell/bin/qcolorpicker"]
+        running: false
+        stdout: StdioCollector { id: colorPickerOutput }
+        stderr: StdioCollector { id: colorPickerError }
+        onExited: function(exitCode) {
+            service.colorPickerActive = false
+            if (exitCode === 0) {
+                var picked = String(colorPickerOutput.text || "").trim()
+                if (picked) {
+                    service.lastPickedColor = picked
+                    Quickshell.clipboardText = picked
+                    if (service.sessionService && service.sessionService.rememberClipboardText)
+                        service.sessionService.rememberClipboardText(picked)
+                }
+            } else if (exitCode !== 130) {
+                var err = String(colorPickerError.text || "").trim()
+                if (err) console.warn("[QColorPicker]", err)
             }
         }
     }
 
     function flushQNoteSave() {
         if (qNoteStorageReady) qNoteFile.writeAdapter()
-    }
-
-    property var idleApplyProcess: Process {
-        id: idleApplyProcess
-        running: false
-        onExited: function(exitCode, exitStatus) {
-            if (exitCode === 0) {
-                service.idleApplyStatus = "GTK/Qt theme saved; hypridle restarted"
-            } else {
-                service.idleApplyStatus = "Apply failed (exit " + exitCode + ")"
-                console.warn("[IdleSettings] Apply script exited with code", exitCode, exitStatus)
-            }
-        }
-        stderr: StdioCollector {
-            onTextChanged: {
-                if (text && text.trim().length > 0) console.warn("[IdleSettings]", text.trim())
-            }
-        }
     }
 
     function detectCompositor() {
@@ -479,43 +411,46 @@ QtObject {
         }
     }
 
+    property var iconCache: ({})
+
     function resolveAppIcon(appId, title) {
         if (!appId) appId = "";
         appId = appId.toString().trim();
+        if (iconCache[appId] !== undefined) return iconCache[appId];
+
+        var resolved = "";
+        var lower = appId.toLowerCase();
 
         // The Sakura window class is not itself an installed icon name on
         // this system; the sakura.desktop entry uses terminal-tango.
-        if (appId.toLowerCase().indexOf("sakura") !== -1) {
-            var sakuraIcon = Quickshell.iconPath("terminal-tango");
-            if (sakuraIcon && sakuraIcon.length > 0) return sakuraIcon;
+        if (lower.indexOf("sakura") !== -1) {
+            resolved = Quickshell.iconPath("terminal-tango") || "";
         }
 
         // 1. Try DesktopEntries.heuristicLookup
-        try {
-            var entry = DesktopEntries.heuristicLookup(appId);
-            if (entry && entry.icon) {
-                var p = Quickshell.iconPath(entry.icon);
-                if (p && p.length > 0) return p;
-            }
-        } catch(e) {}
+        if (!resolved) {
+            try {
+                var entry = DesktopEntries.heuristicLookup(appId);
+                if (entry && entry.icon) resolved = Quickshell.iconPath(entry.icon) || "";
+            } catch(e) {}
+        }
 
         // 2. Direct icon lookup
-        var pDirect = Quickshell.iconPath(appId);
-        if (pDirect && pDirect.length > 0) return pDirect;
-
-        var pLower = Quickshell.iconPath(appId.toLowerCase());
-        if (pLower && pLower.length > 0) return pLower;
+        if (!resolved) resolved = Quickshell.iconPath(appId) || Quickshell.iconPath(lower) || "";
 
         // 3. Known mappings
-        var lower = appId.toLowerCase();
-        if (lower.indexOf("kitty") !== -1) return Quickshell.iconPath("kitty");
-        if (lower.indexOf("thunar") !== -1) return Quickshell.iconPath("org.xfce.thunar") || Quickshell.iconPath("thunar");
-        if (lower.indexOf("gedit") !== -1) return Quickshell.iconPath("org.gnome.gedit") || Quickshell.iconPath("gedit");
-        if (lower.indexOf("firefox") !== -1) return Quickshell.iconPath("firefox");
-        if (lower.indexOf("code") !== -1) return Quickshell.iconPath("code") || Quickshell.iconPath("visual-studio-code");
+        if (!resolved) {
+            if (lower.indexOf("kitty") !== -1) resolved = Quickshell.iconPath("kitty") || "";
+            else if (lower.indexOf("thunar") !== -1) resolved = Quickshell.iconPath("org.xfce.thunar") || Quickshell.iconPath("thunar") || "";
+            else if (lower.indexOf("gedit") !== -1) resolved = Quickshell.iconPath("org.gnome.gedit") || Quickshell.iconPath("gedit") || "";
+            else if (lower.indexOf("firefox") !== -1) resolved = Quickshell.iconPath("firefox") || "";
+            else if (lower.indexOf("code") !== -1) resolved = Quickshell.iconPath("code") || Quickshell.iconPath("visual-studio-code") || "";
+        }
 
         // 4. Fallback
-        return Quickshell.iconPath("application-x-executable") || Quickshell.iconPath("window") || "";
+        if (!resolved) resolved = Quickshell.iconPath("application-x-executable") || Quickshell.iconPath("window") || "";
+        iconCache[appId] = resolved;
+        return resolved;
     }
 
     // Keep the Repeater model stable between compositor refreshes. In
@@ -612,13 +547,26 @@ QtObject {
         }
     }
 
-    property var wallpaperSelectorConnections: Connections {
-        target: service.wallpaperService
-        function onSelectorOpenChanged() {
-            // Disabled for test: keep CompactClock open when WallpaperSelector opens
-            // if (service.wallpaperService && service.wallpaperService.selectorOpen)
-            //     service.cancelCompactClockForAppPanels()
+    function publishSortedWorkspaces(wsMap) {
+        var wsList = [];
+        var keys = Object.keys(wsMap);
+        for (var k = 0; k < keys.length; k++) {
+            var ws = wsMap[keys[k]];
+            if (ws.windows.length === 0) continue; // Exclude empty workspaces
+
+            ws.windows.sort(function(a, b) {
+                if (a.x !== b.x) return a.x - b.x;
+                return a.y - b.y;
+            });
+
+            wsList.push(ws);
         }
+
+        wsList.sort(function(a, b) {
+            return a.id - b.id;
+        });
+
+        publishWorkspaceList(wsList);
     }
 
     function parseHyprland(clientsJson, activeJson, activeWorkspaceJson) {
@@ -679,26 +627,7 @@ QtObject {
             });
         }
 
-        var wsList = [];
-        var keys = Object.keys(wsMap);
-        for (var k = 0; k < keys.length; k++) {
-            var ws = wsMap[keys[k]];
-            if (ws.windows.length === 0) continue; // Exclude empty workspaces
-
-            // SORT BY LAYOUT POSITION: x (at[0]) then y (at[1])
-            ws.windows.sort(function(a, b) {
-                if (a.x !== b.x) return a.x - b.x;
-                return a.y - b.y;
-            });
-
-            wsList.push(ws);
-        }
-
-        wsList.sort(function(a, b) {
-            return a.id - b.id;
-        });
-
-        publishWorkspaceList(wsList);
+        publishSortedWorkspaces(wsMap);
     }
 
     function parseNiri(windowsJson, workspacesJson) {
@@ -768,26 +697,7 @@ QtObject {
             });
         }
 
-        var wsList = [];
-        var keys = Object.keys(wsMap);
-        for (var k = 0; k < keys.length; k++) {
-            var ws = wsMap[keys[k]];
-            if (ws.windows.length === 0) continue; // Exclude empty workspaces
-
-            // SORT BY LAYOUT POSITION: column index (x), then row (y)
-            ws.windows.sort(function(a, b) {
-                if (a.x !== b.x) return a.x - b.x;
-                return a.y - b.y;
-            });
-
-            wsList.push(ws);
-        }
-
-        wsList.sort(function(a, b) {
-            return a.id - b.id;
-        });
-
-        publishWorkspaceList(wsList);
+        publishSortedWorkspaces(wsMap);
     }
 
     function refresh() {
@@ -796,8 +706,13 @@ QtObject {
             return;
         }
         isRefreshing = true;
-        detectCompositor();
         fetchProc.running = true;
+    }
+
+    property var hyprlandDebounceTimer: Timer {
+        interval: 35
+        repeat: false
+        onTriggered: service.refresh()
     }
 
     function handleHyprlandEvent(eventData) {
@@ -810,7 +725,7 @@ QtObject {
             "destroyworkspace", "destroyworkspacev2"
         ];
         if (updateEvents.indexOf(eventName) !== -1)
-            refresh();
+            hyprlandDebounceTimer.restart();
     }
 
     function updateEmptyWorkspaceAction(isEmpty) {
@@ -819,7 +734,6 @@ QtObject {
             var wasEmpty = activeWorkspaceEmpty;
             activeWorkspaceEmpty = false;
             lastEmptyWorkspaceKey = "";
-            pendingEmptyWorkspaceClose = "";
             if (wasEmpty) {
                 if (emptyWorkspaceAction === "switcher") closeSwitcher(true, true);
                 else if (emptyWorkspaceAction === "clock") requestClockClose(true);
@@ -836,19 +750,15 @@ QtObject {
             (emptyWorkspaceAction === "calendar" && (calendarOpen || calendarPending || calendarTimer.running));
         if (lastEmptyWorkspaceKey === key && moduleAlreadyOpenOrPending) return;
 
-        if (appMenuOpen || appMenuPending || gDictCalcOpen || qSysMonOpen || calendarOpen || calendarPending ||
-                clockOpen || clockOpenTimer.running || calendarTimer.running || idleConfigOpen || compactClockOpen || compactClockPending)
+        if (emptyWorkspaceModuleBlocked)
             return;
-
-        if (emptyWorkspaceAction !== "switcher" && open)
-            closeSwitcher(true, true);
 
         lastEmptyWorkspaceKey = key;
 
         if (emptyWorkspaceAction === "clock")
             openClock(true);
         else if (emptyWorkspaceAction === "switcher")
-            openSwitcher();
+            openSwitcher(true);
         else if (emptyWorkspaceAction === "calendar")
             openCalendar();
     }
@@ -860,7 +770,6 @@ QtObject {
     function selectEmptyWorkspaceAction(action) {
         var previous = emptyWorkspaceAction;
         emptyWorkspaceAction = String(action || "none");
-        pendingEmptyWorkspaceClose = "";
         if (activeWorkspaceEmpty && previous !== emptyWorkspaceAction) {
             if (previous === "switcher") closeSwitcher(true, true);
             else if (previous === "clock") requestClockClose(true);
@@ -882,10 +791,10 @@ QtObject {
     // empty-workspace actions still notice workspace changes without constant
     // compositor polling.
     property var refreshTimer: Timer {
-        interval: service.open || service.emptyWorkspaceAction !== "none" ? 500 : 5000
+        interval: service.open ? 500 : 5000
         repeat: true
         running: (service.open || service.clockOpen || service.emptyWorkspaceAction !== "none") &&
-            (service.emptyWorkspaceAction !== "none" || service.activeCompositor !== "hyprland" || !hyprlandEventSocket.connected)
+            (service.activeCompositor === "niri" || !hyprlandEventSocket.connected)
         onTriggered: {
             service.refresh();
         }
@@ -895,10 +804,9 @@ QtObject {
     property var clockTimer: Timer {
         interval: 1000
         repeat: true
-        running: service.open || service.clockOpen || service.compactClockOpen || service.calendarOpen
+        running: service.open || service.clockOpen || service.calendarOpen
         onTriggered: {
             service.clockNow = new Date()
-            service.clockTickCount++
             service.clockColonVisible = !service.clockColonVisible
         }
     }
@@ -958,26 +866,193 @@ QtObject {
         }
     }
 
+    function splitNmcliFields(line) {
+        var fields = [];
+        var current = "";
+        for (var i = 0; i < line.length; i++) {
+            var ch = line.charAt(i);
+            if (ch === "\\" && i + 1 < line.length && (line.charAt(i + 1) === ":" || line.charAt(i + 1) === "\\")) {
+                current += line.charAt(i + 1);
+                i++;
+            } else if (ch === ":") {
+                fields.push(current);
+                current = "";
+            } else {
+                current += ch;
+            }
+        }
+        fields.push(current);
+        return fields;
+    }
+
+    function parseNetworkDeviceLines(rawText) {
+        var lines = String(rawText || "").trim().split("\n");
+        var connected = false;
+        var summary = "";
+        var netType = "";
+        var devices = [];
+        for (var i = 0; i < lines.length; i++) {
+            if (!lines[i]) continue;
+            var fields = splitNmcliFields(lines[i]);
+            if (fields.length < 3) continue;
+            var dev = fields[0];
+            var type = fields[1].toLowerCase();
+            var state = fields[2].toLowerCase();
+            var conn = fields.slice(3).join(":");
+            if (type === "wifi" || type === "ethernet") {
+                devices.push({
+                    device: dev,
+                    type: type,
+                    state: state,
+                    connection: conn && conn !== "--" ? conn : ""
+                });
+                if (state.indexOf("connected") === 0 && !connected) {
+                    connected = true;
+                    netType = type;
+                    summary = (conn && conn !== "--") ? conn : dev;
+                }
+            }
+        }
+        return {
+            connected: connected,
+            summary: summary,
+            type: netType,
+            devices: devices
+        };
+    }
+
     property var networkReadProcess: Process {
         id: networkReadProcess
-        command: ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device", "status"]
+        command: ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"]
         running: false
         stdout: StdioCollector {
             onTextChanged: {
-                var lines = String(text || "").trim().split("\n")
-                var connected = false
-                for (var i = 0; i < lines.length; i++) {
-                    var fields = lines[i].split(":")
-                    if (fields.length < 3) continue
-                    var type = fields[1].toLowerCase()
-                    var state = fields.slice(2).join(":").toLowerCase()
-                    if ((type === "wifi" || type === "ethernet") && state.indexOf("connected") === 0) {
-                        connected = true
-                        break
+                var parsed = service.parseNetworkDeviceLines(text)
+                service.networkConnected = parsed.connected
+                service.networkSummary = parsed.summary
+                service.networkType = parsed.type
+            }
+        }
+    }
+
+    property var networkDetailProcess: Process {
+        id: networkDetailProcess
+        command: ["bash", "-c", "printf '__QS_RADIO__\\n'; nmcli radio wifi 2>&1; printf '\\n__QS_DEVICES__\\n'; nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device status 2>&1; printf '\\n__QS_SAVED__\\n'; nmcli -t -f NAME,TYPE connection show 2>&1; printf '\\n__QS_WIFI__\\n'; nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan no 2>&1"]
+        running: false
+        stdout: StdioCollector {
+            onTextChanged: {
+                var output = String(text || "")
+                var radioIdx = output.indexOf("__QS_RADIO__")
+                var devIdx = output.indexOf("__QS_DEVICES__")
+                var savedIdx = output.indexOf("__QS_SAVED__")
+                var wifiIdx = output.indexOf("__QS_WIFI__")
+
+                if (radioIdx >= 0 && devIdx > radioIdx) {
+                    var radioRaw = output.slice(radioIdx + 12, devIdx).trim().toLowerCase()
+                    service.wifiEnabled = radioRaw.indexOf("enabled") >= 0
+                }
+
+                if (devIdx >= 0 && savedIdx > devIdx) {
+                    var devParsed = service.parseNetworkDeviceLines(output.slice(devIdx + 14, savedIdx))
+                    service.networkConnected = devParsed.connected
+                    service.networkSummary = devParsed.summary
+                    service.networkType = devParsed.type
+                    service.networkDevices = devParsed.devices
+                }
+
+                var savedWifi = {}
+                if (savedIdx >= 0 && wifiIdx > savedIdx) {
+                    var savedLines = output.slice(savedIdx + 12, wifiIdx).trim().split("\n")
+                    for (var s = 0; s < savedLines.length; s++) {
+                        if (!savedLines[s]) continue
+                        var sf = service.splitNmcliFields(savedLines[s])
+                        if (sf.length >= 2 && sf[1].indexOf("wireless") >= 0) {
+                            savedWifi[sf[0]] = true
+                        }
                     }
                 }
-                service.networkConnected = connected
+
+                if (wifiIdx >= 0) {
+                    var wifiLines = output.slice(wifiIdx + 11).trim().split("\n")
+                    var bySsid = {}
+                    for (var w = 0; w < wifiLines.length; w++) {
+                        if (!wifiLines[w]) continue
+                        var wf = service.splitNmcliFields(wifiLines[w])
+                        if (wf.length < 4) continue
+                        var inUse = wf[0].trim() === "*"
+                        var ssid = wf[1].trim()
+                        if (!ssid) continue
+                        var signal = parseInt(wf[2], 10)
+                        if (isNaN(signal)) signal = 0
+                        var security = wf.slice(3).join(":").trim()
+                        var existing = bySsid[ssid]
+                        if (!existing || inUse || (!existing.inUse && signal > existing.signal)) {
+                            bySsid[ssid] = {
+                                ssid: ssid,
+                                signal: signal,
+                                security: security && security !== "--" ? security : "Open",
+                                secured: !!(security && security !== "--"),
+                                inUse: inUse || (existing ? existing.inUse : false),
+                                saved: !!savedWifi[ssid]
+                            }
+                        }
+                    }
+                    var list = Object.keys(bySsid).map(function(k) { return bySsid[k] })
+                    list.sort(function(a, b) {
+                        if (a.inUse !== b.inUse) return a.inUse ? -1 : 1
+                        if (a.saved !== b.saved) return a.saved ? -1 : 1
+                        if (a.signal !== b.signal) return b.signal - a.signal
+                        return a.ssid.localeCompare(b.ssid)
+                    })
+                    service.wifiNetworks = list
+                }
             }
+        }
+    }
+
+    property var networkDetailRefreshTimer: Timer {
+        interval: 4000
+        repeat: true
+        running: service.networkOpen
+        onTriggered: service.refreshNetworkDetails()
+    }
+
+    property var networkScanProcess: Process {
+        id: networkScanProcess
+        command: ["nmcli", "device", "wifi", "rescan"]
+        running: false
+        stdout: StdioCollector { onTextChanged: {} }
+        stderr: StdioCollector { onTextChanged: {} }
+        onExited: function(exitCode) {
+            service.networkScanning = false
+            if (exitCode !== 0 && !service.networkMessage)
+                service.networkMessage = "Wi-Fi scan completed with warnings"
+            service.refreshNetworkDetails()
+        }
+    }
+
+    property var networkCommandProcess: Process {
+        id: networkCommandProcess
+        running: false
+        property string pendingSuccessMessage: ""
+        property string collectedError: ""
+        stdout: StdioCollector { onTextChanged: {} }
+        stderr: StdioCollector {
+            onTextChanged: {
+                var err = String(text || "").trim()
+                if (err) service.networkCommandProcess.collectedError = err
+            }
+        }
+        onExited: function(exitCode) {
+            service.networkBusy = false
+            if (exitCode === 0) {
+                service.networkMessage = pendingSuccessMessage
+            } else {
+                service.networkMessage = collectedError || "Network command failed"
+            }
+            collectedError = ""
+            pendingSuccessMessage = ""
+            service.refreshNetworkDetails()
         }
     }
 
@@ -1173,14 +1248,15 @@ QtObject {
         onTriggered: service.refreshBluetooth()
     }
 
-    function openSwitcher() {
-        // cancelCompactClockForAppPanels();
+    function openSwitcher(skipRefresh) {
         appSwitcherHovered = false;
         appSwitcherClosePending = false;
-        detectCompositor();
-        workspaces = [];
-        activeWindowId = "";
-        refresh();
+        if (skipRefresh !== true) {
+            detectCompositor();
+            workspaces = [];
+            activeWindowId = "";
+            refresh();
+        }
         if (showSwitcherSystemControls) {
             refreshNetwork();
             if (!brightnessReadProcess.running) brightnessReadProcess.running = true;
@@ -1195,18 +1271,87 @@ QtObject {
     }
 
     function refreshNetwork() {
+        if (networkOpen) {
+            refreshNetworkDetails()
+            return
+        }
         if (!networkReadProcess.running) networkReadProcess.running = true
     }
 
-    function cancelCompactClockForAppPanels() {
-        compactClockOpenTimer.stop();
-        compactClockPending = false;
-        closeCompactClock();
+    function openNetworkManager() {
+        networkOpen = true;
+        networkMessage = "";
+        refreshNetworkDetails();
+        if (wifiEnabled) scanWifi();
+    }
+
+    function closeNetworkManager() {
+        networkOpen = false;
+    }
+
+    function refreshNetworkDetails() {
+        if (!networkDetailProcess.running) networkDetailProcess.running = true;
+    }
+
+    function runNetworkCommand(args, busyMessage, successMessage) {
+        if (networkCommandProcess.running) {
+            networkMessage = "A network operation is already in progress";
+            return false;
+        }
+        networkBusy = true;
+        networkMessage = busyMessage || "";
+        networkCommandProcess.collectedError = "";
+        networkCommandProcess.pendingSuccessMessage = successMessage || "";
+        networkCommandProcess.command = ["nmcli"].concat(args);
+        networkCommandProcess.running = true;
+        return true;
+    }
+
+    function setWifiEnabled(enabled) {
+        runNetworkCommand(
+            ["radio", "wifi", enabled ? "on" : "off"],
+            enabled ? "Enabling Wi-Fi…" : "Disabling Wi-Fi…",
+            enabled ? "Wi-Fi enabled" : "Wi-Fi disabled"
+        );
+    }
+
+    function toggleWifi() {
+        setWifiEnabled(!wifiEnabled);
+    }
+
+    function scanWifi() {
+        if (!wifiEnabled || networkScanProcess.running) return;
+        networkScanning = true;
+        networkScanProcess.running = true;
+    }
+
+    function connectWifi(ssid, password) {
+        if (!ssid) return;
+        var args = ["device", "wifi", "connect", ssid];
+        if (password && password.length > 0) {
+            args.push("password");
+            args.push(password);
+        }
+        runNetworkCommand(args, "Connecting to " + ssid + "…", "Connected to " + ssid);
+    }
+
+    function disconnectDevice(device) {
+        if (!device) return;
+        runNetworkCommand(["device", "disconnect", device], "Disconnecting " + device + "…", "Disconnected " + device);
+    }
+
+    function connectDevice(device) {
+        if (!device) return;
+        runNetworkCommand(["device", "connect", device], "Connecting " + device + "…", "Connected " + device);
+    }
+
+    function forgetWifi(ssid) {
+        if (!ssid) return;
+        runNetworkCommand(["connection", "delete", "id", ssid], "Forgetting " + ssid + "…", "Forgot " + ssid);
     }
 
     function closeSwitcher(force, allowPinnedClose) {
         if (allowPinnedClose !== true && emptyWorkspaceComponentIsPinned("switcher")) {
-            pendingEmptyWorkspaceClose = "switcher";
             return false;
         }
         if (open && appSwitcherHovered && force !== true) {
@@ -1427,9 +1572,17 @@ QtObject {
         Quickshell.execDetached(["gtk-launch", id]);
     }
 
+    property var _appEntryCache: ({})
+
     function appEntryForWindow(win) {
         if (!win) return null;
-        try { return DesktopEntries.heuristicLookup(win.appId || win.title || ""); } catch (e) { return null; }
+        var key = String(win.appId || win.title || "");
+        if (!key) return null;
+        if (key in _appEntryCache) return _appEntryCache[key];
+        var entry = null;
+        try { entry = DesktopEntries.heuristicLookup(key); } catch (e) {}
+        _appEntryCache[key] = entry;
+        return entry;
     }
 
     function normalizedDesktopEntryId(id) {
@@ -1438,14 +1591,18 @@ QtObject {
         return value;
     }
 
+    function windowDesktopEntryId(win) {
+        var entry = appEntryForWindow(win);
+        return (entry && entry.id) ? normalizedDesktopEntryId(entry.id) : "";
+    }
+
     function pinnedAppIsRunning(id) {
         var targetId = normalizedDesktopEntryId(id).toLowerCase();
         if (!targetId) return false;
         for (var i = 0; i < workspaces.length; i++) {
             var windows = workspaces[i].windows || [];
             for (var j = 0; j < windows.length; j++) {
-                var entry = appEntryForWindow(windows[j]);
-                if (entry && normalizedDesktopEntryId(entry.id).toLowerCase() === targetId) return true;
+                if (windowDesktopEntryId(windows[j]).toLowerCase() === targetId) return true;
                 if (normalizedDesktopEntryId(windows[j].appId).toLowerCase() === targetId) return true;
             }
         }
@@ -1469,18 +1626,13 @@ QtObject {
     }
 
     function isWindowAppPinned(win) {
-        var entry = appEntryForWindow(win);
-        if (!entry || !entry.id) return false;
-        var appId = String(entry.id);
-        if (!appId.endsWith(".desktop")) appId += ".desktop";
-        return pinnedApps.indexOf(appId) >= 0;
+        var appId = windowDesktopEntryId(win);
+        return appId !== "" && pinnedApps.indexOf(appId) >= 0;
     }
 
     function toggleWindowAppPinned(win) {
-        var entry = appEntryForWindow(win);
-        if (!entry || !entry.id) return;
-        var appId = String(entry.id);
-        if (!appId.endsWith(".desktop")) appId += ".desktop";
+        var appId = windowDesktopEntryId(win);
+        if (!appId) return;
         var updated = pinnedApps.slice(0);
         var index = updated.indexOf(appId);
         if (index >= 0) updated.splice(index, 1);
@@ -1527,20 +1679,15 @@ QtObject {
         }
     }
 
-    function switchWorkspace(workspaceId) {
+    function focusWorkspace(workspaceId) {
         if (workspaceId === undefined || workspaceId === null) return;
-        var id = workspaceId.toString();
-        if (!id) return;
-
         if (activeCompositor === "niri") {
-            var niriId = Number(id);
-            if (!isFinite(niriId)) return;
-            var request = JSON.stringify({ Action: { FocusWorkspace: { reference: { Id: niriId } } } });
-            Quickshell.execDetached(["bash", "-c", "printf '%s\\n' '" + request + "' | niri msg raw-request"]);
+            Quickshell.execDetached(["niri", "msg", "action", "focus-workspace", String(workspaceId)]);
         } else {
-            Quickshell.execDetached(["hyprctl", "dispatch", "workspace", id]);
+            var num = Number(workspaceId);
+            var target = !isNaN(num) ? String(num) : JSON.stringify(String(workspaceId));
+            Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({ workspace = " + target + " })"]);
         }
-        closeSwitcher(true);
     }
 
     function nextWorkspace() {
@@ -1549,6 +1696,21 @@ QtObject {
         } else {
             Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({ workspace = \"+1\" })"]);
         }
+        closeSwitcher(true);
+    }
+
+    function nextEmptyWorkspace() {
+        var used = {};
+        for (var i = 0; i < workspaces.length; i++) {
+            var wsId = workspaces[i] && workspaces[i].id !== undefined ? String(workspaces[i].id) : "";
+            if (wsId.length > 0)
+                used[wsId] = true;
+        }
+        var currentNum = parseInt(activeWorkspaceId, 10);
+        var candidate = Math.max(1, (isNaN(currentNum) ? 0 : currentNum) + 1);
+        while (used[String(candidate)])
+            candidate++;
+        focusWorkspace(candidate);
         closeSwitcher(true);
     }
 
@@ -1655,14 +1817,15 @@ QtObject {
     }
 
     function runBluetoothCommand(args, message) {
-        bluetoothMessage = message || ""
         if (bluetoothCommandProcess.running) {
             bluetoothMessage = "A Bluetooth command is already running"
-            return
+            return false
         }
+        bluetoothMessage = message || ""
         bluetoothCommandOutput = ""
         bluetoothCommandProcess.command = ["timeout", "12s", "bluetoothctl"].concat(args)
         bluetoothCommandProcess.running = true
+        return true
     }
 
     function setBluetoothPower(enabled) {
@@ -1683,41 +1846,24 @@ QtObject {
     }
 
     function pairBluetooth(address) {
-        if (bluetoothCommandProcess.running) {
-            bluetoothMessage = "A Bluetooth command is already running"
-            return
-        }
+        if (!runBluetoothCommand(["pair", address], "Pairing with " + address + "…")) return
         bluetoothConnectAfterPairAddress = String(address || "").trim().toUpperCase()
-        runBluetoothCommand(["pair", address], "Pairing with " + address + "…");
     }
 
     function repairBluetooth(address) {
-        if (bluetoothCommandProcess.running) {
-            bluetoothMessage = "A Bluetooth command is already running"
-            return
-        }
+        if (!runBluetoothCommand(["remove", address], "Removing old pairing before repair…")) return
         bluetoothRepairAddress = address
         bluetoothConnectAfterPairAddress = String(address || "").trim().toUpperCase()
-        runBluetoothCommand(["remove", address], "Removing old pairing before repair…")
     }
 
     function connectBluetooth(address) {
         lastBluetoothDeviceAddress = String(address || "").trim().toUpperCase()
         bluetoothSettings.lastDeviceAddress = lastBluetoothDeviceAddress
-        if (bluetoothSettingsReady) bluetoothSettingsFile.writeAdapter()
         runBluetoothCommand(["connect", address], "Connecting to " + address + "…");
     }
 
     function disconnectBluetooth(address) {
         runBluetoothCommand(["disconnect", address], "Disconnecting from " + address + "…");
-    }
-
-    function trustBluetooth(address) {
-        runBluetoothCommand(["trust", address], "Trusting " + address + "…");
-    }
-
-    function manageBluetooth() {
-        openBluetoothManager();
     }
 
     function runSystemAction(action) {
@@ -1751,15 +1897,6 @@ QtObject {
         }
     }
 
-    property var compactClockCalendarTimer: Timer {
-        interval: 280
-        repeat: false
-        onTriggered: {
-            service.calendarPending = false;
-            service.calendarOpen = true;
-        }
-    }
-
     property var clockOpenTimer: Timer {
         interval: 500
         repeat: false
@@ -1770,8 +1907,9 @@ QtObject {
                 return;
             }
             var wallpaperOpen = service.wallpaperService && service.wallpaperService.selectorOpen;
-            if (service.compactClockOpen || service.open || service.appMenuOpen || service.appMenuPending || service.gDictCalcOpen || service.qSysMonOpen ||
-                    service.calendarOpen || service.calendarPending || service.idleConfigOpen ||
+            if (service.externalCompactClockBusy || service.open || service.appMenuOpen || service.appMenuPending || service.gDictCalcOpen || service.qSysMonOpen ||
+                    service.qNoteOpen || service.clipboardOpen || service.qTextPickerOpen || service.qTextPickerCapturing ||
+                    service.networkOpen || service.bluetoothOpen || service.calendarOpen || service.calendarPending || service.idleConfigOpen ||
                     service.wallpaperToggleTimer.running || wallpaperOpen) {
                 restart();
                 return;
@@ -1783,31 +1921,10 @@ QtObject {
         }
     }
 
-    property var compactClockOpenTimer: Timer {
-        interval: 100
-        repeat: false
-        onTriggered: {
-            if (!service.compactClockPending) return;
-            var wallpaperOpen = service.wallpaperService && service.wallpaperService.selectorOpen;
-            if (service.open || service.appMenuOpen || service.appMenuPending || service.qSysMonOpen) {
-                service.compactClockPending = false;
-                return;
-            }
-            if (service.calendarOpen || service.calendarPending || service.clockOpen ||
-                    service.clockCloseRequested || service.idleConfigOpen || wallpaperOpen ||
-                    service.wallpaperToggleTimer.running) {
-                restart();
-                return;
-            }
-            service.compactClockPending = false;
-            service.compactClockOpen = true;
-        }
-    }
-
     function openCalendar() {
         closeSwitcher();
         raiseCardModule("calendar");
-        var clockWasVisible = clockOpen || compactClockOpen;
+        var clockWasVisible = clockOpen || externalCompactClockBusy;
         suspendClocksForCalendar();
         calendarPending = true;
         calendarTimer.interval = clockWasVisible ? 520 : 100;
@@ -1815,14 +1932,12 @@ QtObject {
     }
 
     function suspendClocksForCalendar() {
-        // compactClockOpenTimer.stop();
-        // compactClockPending = false;
-        // closeCompactClock();
         clockOpenTimer.stop();
         if (clockOpen) requestClockClose();
     }
 
     function hasPlayingMedia() {
+        if (sessionService) return sessionService.hasPlayingMedia()
         var players = Mpris.players.values || []
         for (var i = 0; i < players.length; i++) {
             if (players[i].isPlaying) return true
@@ -1837,8 +1952,8 @@ QtObject {
         calendarPending = true;
         if (unreadNotificationCount > 0 && notificationService)
             notificationService.openCenter();
-        calendarTimer.stop();
-        compactClockCalendarTimer.restart();
+        calendarTimer.interval = 280;
+        calendarTimer.restart();
     }
 
     function openClock(allowDuringPlayback) {
@@ -1862,10 +1977,8 @@ QtObject {
 
     function closeClockOnActivity() {
         if (emptyWorkspaceComponentIsPinned("clock")) {
-            pendingEmptyWorkspaceClose = "clock";
             return "kept-open";
         }
-        closeCompactClock();
 
         // The idle command that requests the full card can itself produce an
         // immediate resume callback. Let the short transition finish first;
@@ -1878,77 +1991,8 @@ QtObject {
         return "closed";
     }
 
-    function showCompactClock() {
-        requestCompactClock();
-    }
-
-    function showCompactClockFromEdge() {
-        requestCompactClock();
-    }
-
-    function requestCompactClock() {
-        var wallpaperOpen = wallpaperService && wallpaperService.selectorOpen
-        if (calendarOpen || calendarPending || idleConfigOpen || wallpaperOpen || wallpaperToggleTimer.running) {
-            compactClockOpenTimer.stop();
-            compactClockPending = false;
-            return;
-        }
-        if (!compactClockEnabled) return;
-        if (open || appMenuOpen || appMenuPending) {
-            compactClockOpenTimer.stop();
-            compactClockPending = false;
-            return;
-        }
-        closeSwitcher();
-        appMenuTimer.stop();
-        appMenuPending = false;
-        appMenuOpen = false;
-        closeCalendar();
-        clockOpenTimer.stop();
-        if (clockOpen) requestClockClose();
-        idleConfigOpen = false;
-        wallpaperToggleTimer.stop();
-        if (wallpaperService) wallpaperService.closeSelector();
-
-        if (compactClockOpen) {
-            // Do not reverse an activity or pointer-leave dismissal just
-            // because the idle/edge trigger fires again during its animation.
-            return;
-        } else {
-            compactClockPending = true;
-            compactClockOpenTimer.restart();
-        }
-    }
-
-    function closeCompactClock(toCenter) {
-        compactClockPointerExitTimer.stop();
-        if (compactClockPending) {
-            compactClockPending = false;
-            compactClockOpenTimer.stop();
-        }
-        if (!compactClockOpen || compactClockClosing) return;
-        compactClockCloseToCenter = toCenter === true;
-        compactClockClosing = true;
-    }
-
-    function scheduleCompactClockPointerExit(delayMs) {
-        compactClockPointerExitTimer.interval = Math.max(1, Number(delayMs) || 240);
-        compactClockPointerExitTimer.restart();
-    }
-
-    function cancelCompactClockPointerExit() {
-        compactClockPointerExitTimer.stop();
-    }
-
-    function finishCompactClockClose() {
-        compactClockClosing = false;
-        compactClockOpen = false;
-        compactClockCloseToCenter = false;
-    }
-
     function requestClockClose(force) {
         if (force !== true && emptyWorkspaceComponentIsPinned("clock")) {
-            pendingEmptyWorkspaceClose = "clock";
             return false;
         }
         if (!clockOpen) return;
@@ -1971,30 +2015,6 @@ QtObject {
         clockOpenTimer.stop();
         if (clockOpen) requestClockClose();
         idleConfigOpen = true;
-        idleApplyStatus = "";
-    }
-
-    function applyIdleSettings() {
-        idleApplyStatus = "Saving settings…";
-        idleApplyProcess.exec({
-            command: [
-                "python3",
-                (Quickshell.env("HOME") || "") + "/.config/quickshell/apply-idle-settings.py",
-                compactClockTimeout.toString(),
-                idleClockTimeout.toString(),
-                idleDimTimeout.toString(),
-                idleDisplayOffTimeout.toString(),
-                idleLockTimeout.toString(),
-                compactClockEnabled.toString(),
-                clockCardEnabled.toString(),
-                dimDisplayEnabled.toString(),
-                idleClockTextColor,
-                idleClockTextSize.toString(),
-                compactClockTextSize.toString(),
-                iconTheme,
-                useNativeIdleMonitor.toString()
-            ]
-        });
     }
 
     function toggleCalendar() {
@@ -2007,7 +2027,6 @@ QtObject {
 
     function closeCalendar(force) {
         if (force !== true && emptyWorkspaceComponentIsPinned("calendar")) {
-            pendingEmptyWorkspaceClose = "calendar";
             return false;
         }
         calendarTimer.stop();
@@ -2067,11 +2086,10 @@ QtObject {
     }
 
     function openGDictCalc(query) {
-        // cancelCompactClockForAppPanels();
         closeSwitcher(true);
         raiseCardModule("gdictcalc");
-        gDictCalcInitialQuery = String(query || "");
-        if (query) gDictCalcSavedExpression = gDictCalcInitialQuery;
+        var initialQuery = String(query || "");
+        if (initialQuery && sessionService) sessionService.gDictCalcSavedExpression = initialQuery;
         appMenuTimer.stop();
         appMenuPending = false;
         appMenuOpen = false;
@@ -2087,6 +2105,15 @@ QtObject {
         qSysMonOpen = true;
     }
 
+    function openQBindkey() {
+        raiseCardModule("qbindkey");
+        qBindkeyOpen = true;
+    }
+
+    function closeQBindkey() {
+        qBindkeyOpen = false;
+    }
+
     function openQNote() {
         raiseCardModule("qnote");
         qNoteOpen = true;
@@ -2094,15 +2121,6 @@ QtObject {
 
     function closeQNote() {
         qNoteOpen = false;
-    }
-
-    function rememberClipboardText(text) {
-        var value = String(text || "");
-        if (!value.length) return;
-        if (clipboardHistory.length && clipboardHistory[0] === value) return;
-        var next = clipboardHistory.filter(function(item) { return item !== value; });
-        next.unshift(value);
-        clipboardHistory = next.slice(0, 50);
     }
 
     function openClipboardManager() {
@@ -2132,23 +2150,106 @@ QtObject {
         qSysMonOpen = false;
         qNoteOpen = false;
         clipboardOpen = false;
-        closeCalendar(true);
+        closeCalendar();
         clockOpenTimer.stop();
-        if (clockOpen) requestClockClose(true);
+        if (clockOpen) requestClockClose();
         idleConfigOpen = false;
         if (wallpaperService) wallpaperService.closeSelector();
         raisedCardModule = "qtextpicker";
         qTextPickerOpen = true;
     }
 
+    function cleanOcrText(text) {
+        var value = String(text || "");
+        if (!value) return "";
+        value = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+        // Join words split by end-of-line hyphenation
+        value = value.replace(/([A-Za-z0-9])-\n([A-Za-z0-9])/g, "$1$2");
+        // Trim trailing whitespace per line and collapse excessive blank lines
+        var lines = value.split("\n").map(function(line) {
+            return line.replace(/[ \t]+$/g, "");
+        });
+        value = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+        return value;
+    }
+
     function captureScreenText() {
         if (qTextPickerCaptureProcess.running) return;
         qTextPickerResult = "";
-        qTextPickerStatus = "Select a screen region…";
+        qTextPickerStatus = "Select a screen region to capture…";
         qTextPickerCancelRequested = false;
+        qTextPickerRefining = false;
         qTextPickerCapturing = true;
         qTextPickerOpen = false;
+        qTextPickerCaptureProcess.command = [
+            (Quickshell.env("HOME") || "") + "/.config/quickshell/bin/qtextpicker-capture",
+            "--out", qTextPickerDefaultCapturePath
+        ];
         qTextPickerCaptureProcess.running = true;
+    }
+
+    function refineQTextPicker() {
+        if (qTextPickerCaptureProcess.running) return;
+        if (qTextPickerImagePath !== "") {
+            qTextPickerRefining = true;
+            qTextPickerCancelRequested = false;
+            qTextPickerStatus = "Refining OCR (2x contrast pass + cleanup)…";
+            qTextPickerCaptureProcess.command = [
+                (Quickshell.env("HOME") || "") + "/.config/quickshell/bin/qtextpicker-capture",
+                "--ocr-only", qTextPickerImagePath,
+                "--refine"
+            ];
+            qTextPickerCaptureProcess.running = true;
+            return;
+        }
+        if (!qTextPickerResult) return;
+        qTextPickerResult = cleanOcrText(qTextPickerResult);
+        qTextPickerStatus = "Refined text formatting.";
+    }
+
+    function copyQTextPickerImage() {
+        if (!qTextPickerImagePath || qTextPickerImageCopyProcess.running) return;
+        qTextPickerImageCopyProcess.command = [
+            "bash", "-c",
+            "wl-copy --type image/png < \"$1\"",
+            "_", qTextPickerImagePath
+        ];
+        qTextPickerImageCopyProcess.running = true;
+    }
+
+    function saveQTextPickerImage() {
+        if (!qTextPickerImagePath || qTextPickerImageSaveProcess.running) return;
+        qTextPickerStatus = "Saving image…";
+        qTextPickerImageSaveProcess.command = [
+            "bash", "-c",
+            "test -s \"$1\" || { printf 'Captured image is no longer available.\\n' >&2; exit 1; }; " +
+            "dest_dir=\"${XDG_PICTURES_DIR:-$HOME/Pictures}\"; mkdir -p \"$dest_dir\"; " +
+            "dest=\"$dest_dir/ScreenCapture-$(date +%Y%m%d-%H%M%S-%N).png\"; " +
+            "cp -- \"$1\" \"$dest\" && printf '%s\\n' \"$dest\"",
+            "_", qTextPickerImagePath
+        ];
+        qTextPickerImageSaveProcess.running = true;
+    }
+
+    function clearQTextPickerCapture() {
+        if (qTextPickerCaptureProcess.running) return;
+        qTextPickerImagePath = "";
+        qTextPickerResult = "";
+        qTextPickerStatus = "Cleared. Select a screen region to capture.";
+    }
+
+    function pickScreenColor() {
+        if (colorPickerProcess.running) return;
+        closeSwitcher(true);
+        appMenuTimer.stop();
+        appMenuPending = false;
+        appMenuOpen = false;
+        clipboardOpen = false;
+        clockOpenTimer.stop();
+        if (clockOpen) requestClockClose();
+        if (wallpaperService) wallpaperService.closeSelector();
+        colorPickerActive = true;
+        colorPickerProcess.running = true;
     }
 
     function cancelScreenTextCapture() {
@@ -2164,25 +2265,29 @@ QtObject {
         qTextPickerStatus = "Copied to clipboard.";
     }
 
-    function copyClipboardHistoryItem(text) {
-        Quickshell.clipboardText = String(text || "");
+    function copyClipboardHistoryItem(item) {
+        var raw = String(item || "");
+        if (sessionService && sessionService.isClipboardImageItem(item)) {
+            sessionService.copyClipboardImage(item);
+        } else {
+            Quickshell.clipboardText = raw;
+        }
         clipboardOpen = false;
     }
 
-    function moveClipboardHistoryItemToNote(text) {
-        var value = String(text || "");
+    function removeClipboardHistoryItem(item) {
+        if (sessionService) sessionService.removeClipboardHistoryItem(item);
+    }
+
+    function moveClipboardHistoryItemToNote(item) {
+        if (sessionService && sessionService.isClipboardImageItem(item)) return;
+        var value = String(item || "");
         if (!value.length) return;
 
         pendingClipboardNoteText = value;
-        clipboardHistory = clipboardHistory.filter(function(item) { return item !== value; });
-        if (clipboardStorageReady) clipboardHistoryFile.writeAdapter();
+        if (sessionService) sessionService.removeClipboardHistoryItem(value);
         clipboardOpen = false;
         openQNote();
-    }
-
-    function clearClipboardHistory() {
-        clipboardHistory = [];
-        if (clipboardStorageReady) clipboardHistoryFile.writeAdapter();
     }
 
     Component.onCompleted: {

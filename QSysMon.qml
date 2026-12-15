@@ -31,7 +31,7 @@ PanelWindow {
 
     function positionOppositeFocusedWindow() {
         var requestedX = PanelPlacement.oppositeTargetX(
-            service, root.screen.x, root.width, card.width, 16)
+            service, root.screen.x, root.width, card.width, 16, "qsysmon")
         var margin = Math.min(16, Math.max(0, (root.width - card.width) / 2))
         var maxX = Math.max(margin, root.width - card.width - margin)
         openTargetX = Math.max(margin, Math.min(requestedX, maxX))
@@ -91,6 +91,7 @@ PanelWindow {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
         function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
+        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher() }
     }
 
     NumberAnimation {
@@ -108,6 +109,11 @@ PanelWindow {
     }
 
     Component.onCompleted: {
+        if (service && service.registerCardPlacement) {
+            service.registerCardPlacement("qsysmon", function() {
+                return { visible: root.visible, width: card.width, x: root.cardX }
+            })
+        }
         if (visible) openFromOppositeSide()
     }
 
@@ -574,14 +580,15 @@ PanelWindow {
                         }
                     }
                     Repeater {
-                        model: root.expandedMetric !== "" ? [
+                        model: [
                             { key: "CPU", icon: "󰍛" },
                             { key: "Memory", icon: "▦" },
                             { key: "Disk", icon: "" },
                             { key: "Network", icon: "󰌘" }
-                        ] : []
+                        ]
                         delegate: ShellButton {
                             required property var modelData
+                            visible: root.expandedMetric !== ""
                             Layout.preferredWidth: 36
                             Layout.preferredHeight: 28
                             padding: 0
@@ -612,17 +619,19 @@ PanelWindow {
                             text: "Overview"
                         }
                     }
+                    Item { Layout.preferredWidth: 20 }
                 }
 
                 Repeater {
-                    model: root.expandedMetric === "" ? [
-                        { key: "CPU", name: "CPU", value: root.cpuPercent.toFixed(1) + "%", samples: root.cpuHistory, tint: root.accentColor },
-                        { key: "Memory", name: "Memory", value: root.memorySummary + "  ·  " + root.memoryPercent.toFixed(1) + "%", samples: root.memoryHistory, tint: root.accentColor },
-                        { key: "Disk", name: "Disk / Storage", value: root.diskSummary + "  ·  " + root.diskPercent.toFixed(1) + "%", samples: root.diskHistory, tint: root.accentColor }
-                    ] : []
+                    model: [
+                        { key: "CPU", name: "CPU" },
+                        { key: "Memory", name: "Memory" },
+                        { key: "Disk", name: "Disk / Storage" }
+                    ]
 
                     delegate: Rectangle {
                         required property var modelData
+                        visible: root.expandedMetric === ""
                         Layout.fillWidth: true
                         Layout.preferredHeight: 88
                         radius: 8
@@ -644,12 +653,16 @@ PanelWindow {
                                 spacing: 5
                                 Text {
                                     text: modelData.name
-                                    color: modelData.tint
+                                    color: root.accentColor
                                     font.family: "JetBrainsMono Nerd Font Mono"
                                     font.pixelSize: 13
                                 }
                                 Text {
-                                    text: modelData.value
+                                    text: modelData.key === "CPU"
+                                        ? root.cpuPercent.toFixed(1) + "%"
+                                        : (modelData.key === "Memory"
+                                            ? root.memorySummary + "  ·  " + root.memoryPercent.toFixed(1) + "%"
+                                            : root.diskSummary + "  ·  " + root.diskPercent.toFixed(1) + "%")
                                     color: root.accentColor
                                     font.family: "JetBrainsMono Nerd Font Mono"
                                     font.pixelSize: 11
@@ -659,8 +672,10 @@ PanelWindow {
 
                             Canvas {
                                 id: graph
-                                property var samples: modelData.samples
-                                property color lineColor: modelData.tint
+                                property var samples: modelData.key === "CPU"
+                                    ? root.cpuHistory
+                                    : (modelData.key === "Memory" ? root.memoryHistory : root.diskHistory)
+                                property color lineColor: root.accentColor
                                 Layout.preferredWidth: 110
                                 Layout.preferredHeight: 42
                                 Layout.alignment: Qt.AlignVCenter
@@ -1054,14 +1069,8 @@ PanelWindow {
             }
             }
 
-            ShellButton {
+            CardCloseButton {
                 id: closeButton
-                z: 3
-                width: 36
-                height: 28
-                x: parent.width - width - 16
-                y: headerRow.mapToItem(card, 0, 0).y + (headerRow.height - height) / 2
-                text: "×"
                 onClicked: root.close()
             }
 

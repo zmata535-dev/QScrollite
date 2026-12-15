@@ -12,7 +12,6 @@ QtObject {
     property bool selectorOpen: false
     property bool isScanning: false
     property bool refreshPending: false
-    property bool stateLoaded: false
 
     signal selectorClosing()
 
@@ -66,31 +65,28 @@ QtObject {
         saveState();
     }
 
+    function selectIndex(idx) {
+        if (idx < 0 || idx >= wallpapers.length) return;
+        currentIndex = idx;
+        currentWallpaper = wallpapers[idx];
+        saveState();
+    }
+
     function next() {
         if (wallpapers.length === 0) return;
-        var nextIdx = (currentIndex + 1) % wallpapers.length;
-        currentIndex = nextIdx;
-        currentWallpaper = wallpapers[nextIdx];
-        saveState();
+        selectIndex((currentIndex + 1) % wallpapers.length);
     }
 
     function prev() {
         if (wallpapers.length === 0) return;
-        var prevIdx = (currentIndex - 1 + wallpapers.length) % wallpapers.length;
-        currentIndex = prevIdx;
-        currentWallpaper = wallpapers[prevIdx];
-        saveState();
+        selectIndex((currentIndex - 1 + wallpapers.length) % wallpapers.length);
     }
 
     function random() {
         if (wallpapers.length <= 1) return;
         var randIdx = Math.floor(Math.random() * wallpapers.length);
-        if (randIdx === currentIndex && wallpapers.length > 1) {
-            randIdx = (randIdx + 1) % wallpapers.length;
-        }
-        currentIndex = randIdx;
-        currentWallpaper = wallpapers[randIdx];
-        saveState();
+        if (randIdx === currentIndex) randIdx = (randIdx + 1) % wallpapers.length;
+        selectIndex(randIdx);
     }
 
     function setInterval(sec) {
@@ -164,11 +160,12 @@ QtObject {
             } catch (e) {
                 console.log("[WallpaperService] Error parsing state file:", e);
             }
-            service.stateLoaded = true;
+            if (service.slideshowInterval > 0 && service.wallpapers.length === 0) {
+                service.refreshWallpapers();
+            }
         }
 
         onLoadFailed: {
-            service.stateLoaded = true;
             // Write initial state once scanner runs
         }
     }
@@ -211,7 +208,7 @@ QtObject {
         id: slideshowTimer
         interval: Math.max(1000, service.slideshowInterval * 1000)
         repeat: true
-        running: service.slideshowInterval > 0
+        running: service.slideshowInterval > 0 && service.wallpapers.length > 1
         onTriggered: {
             service.next();
         }

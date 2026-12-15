@@ -6,10 +6,7 @@ CheckBox {
 
     font.family: "JetBrainsMono Nerd Font Mono"
     font.weight: Font.Light
-spacing: 8
-    palette.text: "#dce5f2"
-    palette.highlight: "#5476a4"
-    palette.highlightedText: "#ffffff"
+    spacing: 8
 
     indicator: Rectangle {
         implicitWidth: 18

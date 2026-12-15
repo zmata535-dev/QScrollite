@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if ! command -v hyprpicker >/dev/null 2>&1; then
+    printf 'Install hyprpicker: sudo pacman -S hyprpicker\n' >&2
+    exit 127
+fi
+
+sleep 0.25
+picked="$(hyprpicker -a -n || true)"
+picked="${picked//$'\r'/}"
+picked="${picked//$'\n'/}"
+
+if [[ -z "$picked" ]]; then
+    exit 130
+fi
+
+if command -v wl-copy >/dev/null 2>&1; then
+    printf '%s' "$picked" | wl-copy
+fi
+
+printf '%s\n' "$picked"

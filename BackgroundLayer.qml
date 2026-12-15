@@ -29,60 +29,46 @@ PanelWindow {
 
         property bool showingFirst: true
         property string targetUrl: ""
+        readonly property string activeWallpaper: window.service ? window.service.currentWallpaper : ""
 
-        property string activeWallpaper: window.service ? window.service.currentWallpaper : ""
-        onActiveWallpaperChanged: {
-            applyWallpaper(activeWallpaper);
-        }
+        onActiveWallpaperChanged: applyWallpaper(activeWallpaper)
 
-        Image {
-            id: img1
+        component WallpaperFrame: Image {
+            id: frame
             anchors.fill: parent
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-            sourceSize: Qt.size(width, height)
+            sourceSize: Qt.size(Math.max(1, window.screen ? window.screen.width : 1),
+                                Math.max(1, window.screen ? window.screen.height : 1))
             cache: false
             smooth: true
-            mipmap: true
-            opacity: 1
 
             Behavior on opacity {
-                NumberAnimation { duration: 600; easing.type: Easing.InOutCubic }
+                NumberAnimation {
+                    duration: 600
+                    easing.type: Easing.InOutCubic
+                    onRunningChanged: {
+                        if (!running && frame.opacity === 0 && frame.source.toString() !== crossfadeContainer.targetUrl)
+                            frame.source = "";
+                    }
+                }
             }
 
             onStatusChanged: {
-                if (status === Image.Ready && !crossfadeContainer.showingFirst && source == crossfadeContainer.targetUrl) {
-                    img1.opacity = 1;
-                    img2.opacity = 0;
-                    crossfadeContainer.showingFirst = true;
-                    wallpaperCleanupTimer.restart();
-                }
+                if (status === Image.Ready && source.toString() === crossfadeContainer.targetUrl)
+                    crossfadeContainer.activateFrame(frame);
             }
         }
 
-        Image {
-            id: img2
-            anchors.fill: parent
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            sourceSize: Qt.size(width, height)
-            cache: false
-            smooth: true
-            mipmap: true
-            opacity: 0
+        WallpaperFrame { id: img1; opacity: 1 }
+        WallpaperFrame { id: img2; opacity: 0 }
 
-            Behavior on opacity {
-                NumberAnimation { duration: 600; easing.type: Easing.InOutCubic }
-            }
-
-            onStatusChanged: {
-                if (status === Image.Ready && crossfadeContainer.showingFirst && source == crossfadeContainer.targetUrl) {
-                    img2.opacity = 1;
-                    img1.opacity = 0;
-                    crossfadeContainer.showingFirst = false;
-                    wallpaperCleanupTimer.restart();
-                }
-            }
+        function activateFrame(frame) {
+            var isFirst = (frame === img1);
+            if (showingFirst === isFirst && frame.opacity === 1) return;
+            img1.opacity = isFirst ? 1 : 0;
+            img2.opacity = isFirst ? 0 : 1;
+            showingFirst = isFirst;
         }
 
         function applyWallpaper(path) {
@@ -91,43 +77,14 @@ PanelWindow {
             if (url === targetUrl) return;
             targetUrl = url;
 
-            if (showingFirst) {
-                img2.source = url;
-                wallpaperCleanupTimer.restart();
-                if (img2.status === Image.Ready) {
-                    img2.opacity = 1;
-                    img1.opacity = 0;
-                    showingFirst = false;
-                }
-            } else {
-                img1.source = url;
-                wallpaperCleanupTimer.restart();
-                if (img1.status === Image.Ready) {
-                    img1.opacity = 1;
-                    img2.opacity = 0;
-                    showingFirst = true;
-                }
-            }
+            var nextFrame = showingFirst ? img2 : img1;
+            nextFrame.source = url;
+            if (nextFrame.status === Image.Ready)
+                activateFrame(nextFrame);
         }
 
         Component.onCompleted: {
-            if (activeWallpaper) {
-                applyWallpaper(activeWallpaper);
-            }
-        }
-
-        // Keep the previous wallpaper only long enough to finish the crossfade.
-        // A later ready event restarts this timer if loading took longer.
-        Timer {
-            id: wallpaperCleanupTimer
-            interval: 700
-            repeat: false
-            onTriggered: {
-                if (img1.opacity <= 0 && img1.source.toString() !== crossfadeContainer.targetUrl)
-                    img1.source = "";
-                if (img2.opacity <= 0 && img2.source.toString() !== crossfadeContainer.targetUrl)
-                    img2.source = "";
-            }
+            if (activeWallpaper) applyWallpaper(activeWallpaper);
         }
     }
 }

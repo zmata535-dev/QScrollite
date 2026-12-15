@@ -129,10 +129,6 @@ PanelWindow {
         closeMenu()
     }
 
-    function shellQuote(value) {
-        return "'" + String(value).replace(/'/g, "'\\''") + "'"
-    }
-
     function markRecentlyOpened(entry) {
         var id = AppSearch.entryId(entry)
         if (!id) return

@@ -20,7 +20,7 @@ PanelWindow {
     property real openTargetX: 12
 
     function positionOppositeFocusedWindow() {
-        openTargetX = PanelPlacement.oppositeTargetX(service, root.screen.x, root.width, card.width, 12)
+        openTargetX = PanelPlacement.oppositeTargetX(service, root.screen.x, root.width, card.width, 12, "bluetooth")
     }
 
     function openFromOppositeSide() {
@@ -59,9 +59,15 @@ PanelWindow {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
         function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
+        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher() }
     }
 
     Component.onCompleted: {
+        if (service && service.registerCardPlacement) {
+            service.registerCardPlacement("bluetooth", function() {
+                return { visible: root.visible, width: card.width, x: root.cardX }
+            })
+        }
         service.raiseCardModule("bluetooth")
         openFromOppositeSide()
     }
@@ -95,6 +101,10 @@ PanelWindow {
 
             MouseArea { anchors.fill: parent; onClicked: {} }
 
+            CardCloseButton {
+                onClicked: root.service.closeBluetoothManager()
+            }
+
             ColumnLayout {
                 z: 1
                 anchors.fill: parent
@@ -103,6 +113,7 @@ PanelWindow {
 
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.rightMargin: 24
                     Text {
                         Layout.fillWidth: true
                         text: "Bluetooth"
@@ -122,27 +133,6 @@ PanelWindow {
                         font.pixelSize: 9
                         text: root.service.bluetoothPowered ? "Power off" : "Power on"
                         onClicked: root.service.setBluetoothPower(!root.service.bluetoothPowered)
-                    }
-                    Rectangle {
-                        implicitWidth: 26
-                        implicitHeight: 26
-                        radius: 6
-                        color: closeMouse.containsMouse ? "#3b1e28" : "#161d2a"
-                        border.color: closeMouse.containsMouse ? "#ff6b81" : "#2b364a"
-                        Text {
-                            anchors.centerIn: parent
-                            text: "✕"
-                            color: closeMouse.containsMouse ? "#ffb3ba" : "#8092ab"
-                            font.family: "JetBrainsMono Nerd Font Mono"
-                            font.pixelSize: 10
-                        }
-                        MouseArea {
-                            id: closeMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.service.closeBluetoothManager()
-                        }
                     }
                 }
 

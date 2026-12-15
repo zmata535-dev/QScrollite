@@ -4,14 +4,15 @@ Item {
     id: root
 
     required property Item targetItem
+    property bool asChild: false
     property int spread: 4
     property color glowColor: "#3b4a63"
     property color accentGlowColor: "#3b4a63"
     property real offsetY: 0
     property real cornerRadius: 14
 
-    x: targetItem.x - spread
-    y: targetItem.y - spread
+    x: asChild ? -spread : targetItem.x - spread
+    y: asChild ? -spread : targetItem.y - spread
     width: targetItem.width + spread * 2
     height: targetItem.height + spread * 2
     z: targetItem.z

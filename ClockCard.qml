@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
@@ -20,7 +19,7 @@ PanelWindow {
         right: true
     }
 
-    WlrLayershell.layer: service.appMenuOpen ? WlrLayer.Top : WlrLayer.Overlay
+    WlrLayershell.layer: (service.appMenuOpen || root.otherComponentOpen) ? WlrLayer.Top : WlrLayer.Overlay
     WlrLayershell.namespace: "quickshell-clock"
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     mask: Region { }
@@ -32,6 +31,7 @@ PanelWindow {
     property int fractureSeed: 1
     readonly property real closeFade: Math.max(fractureProgress, slideCloseProgress)
     readonly property string dateLabel: Qt.formatDate(now, "dddd, dd MMM yyyy")
+    readonly property color clockOutlineColor: outlineColor(service.idleClockTextColor)
     function outlineColor(textColor) {
         var color = Qt.color(String(textColor || "#e2e8f0"))
         var luminance = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b
@@ -40,13 +40,14 @@ PanelWindow {
     property string focusAtOpen: String(service.activeWindowId || "")
     readonly property bool otherComponentOpen: service.open || service.gDictCalcOpen || service.qSysMonOpen
         || service.qNoteOpen || service.clipboardOpen
+        || service.qTextPickerOpen || service.qTextPickerCapturing
         || service.bluetoothOpen || service.calendarOpen || service.idleConfigOpen
         || (service.wallpaperService && service.wallpaperService.selectorOpen)
         || (service.notificationService && service.notificationService.notificationCenterOpen)
 
     function closeOnFocusLoss() {
         if (!service.clockOpen || service.qNoteOpen || service.appMenuOpen || service.appMenuPending) return
-        if (service.open && service.emptyWorkspaceComponentIsPinned("clock")) return
+        if (service.emptyWorkspaceComponentIsPinned("clock")) return
         service.requestClockClose(true)
     }
 
@@ -85,17 +86,13 @@ PanelWindow {
         if (service.emptyWorkspaceComponentIsPinned("clock")) {
             fractureAnimation.stop()
             slideCloseAnimation.stop()
-            service.clockCloseRequested = false
-            service.clockSlideCloseRequested = false
             fractureProgress = 0
             slideCloseProgress = 0
-            return
+        } else {
+            service.clockOpen = false
         }
-        service.clockOpen = false
         service.clockCloseRequested = false
         service.clockSlideCloseRequested = false
-        fractureProgress = 0
-        slideCloseProgress = 0
     }
 
     Connections {
@@ -141,7 +138,7 @@ PanelWindow {
         GlowBorder {
             targetItem: card
             cornerRadius: card.radius
-            opacity: 0.1 - root.closeFade
+            opacity: Math.max(0, 0.1 - root.closeFade)
         }
 
         Rectangle {
@@ -153,7 +150,6 @@ PanelWindow {
             color: Qt.rgba(17 / 255, 23 / 255, 34 / 255,
                            root.service.activeWorkspaceEmpty ? 0 :
                                root.service.clockCardBackgroundOpacity / 100)
-            border.color: "#3b4a63"
             border.width: 0
             opacity: 1 - root.closeFade
             scale: 1 - root.slideCloseProgress * 0.82
@@ -175,9 +171,9 @@ PanelWindow {
                         text: Qt.formatDateTime(root.now, "HH")
                         color: root.service.idleClockTextColor
                         style: Text.Outline
-                        styleColor: root.outlineColor(root.service.idleClockTextColor)
-font.pixelSize: root.service.idleClockTextSize
-horizontalAlignment: Text.AlignRight
+                        styleColor: root.clockOutlineColor
+                        font.pixelSize: root.service.idleClockTextSize
+                        horizontalAlignment: Text.AlignRight
                         verticalAlignment: Text.AlignVCenter
                     }
 
@@ -185,10 +181,10 @@ horizontalAlignment: Text.AlignRight
                         text: ":"
                         color: root.service.idleClockTextColor
                         style: Text.Outline
-                        styleColor: root.outlineColor(root.service.idleClockTextColor)
+                        styleColor: root.clockOutlineColor
                         opacity: root.colonVisible ? 1 : 0.18
-font.pixelSize: root.service.idleClockTextSize * 0.92
-horizontalAlignment: Text.AlignHCenter
+                        font.pixelSize: root.service.idleClockTextSize * 0.92
+                        horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
 
@@ -196,9 +192,9 @@ horizontalAlignment: Text.AlignHCenter
                         text: Qt.formatDateTime(root.now, "mm")
                         color: root.service.idleClockTextColor
                         style: Text.Outline
-                        styleColor: root.outlineColor(root.service.idleClockTextColor)
-font.pixelSize: root.service.idleClockTextSize
-horizontalAlignment: Text.AlignLeft
+                        styleColor: root.clockOutlineColor
+                        font.pixelSize: root.service.idleClockTextSize
+                        horizontalAlignment: Text.AlignLeft
                         verticalAlignment: Text.AlignVCenter
                     }
                 }
