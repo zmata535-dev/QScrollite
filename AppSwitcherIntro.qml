@@ -33,12 +33,12 @@ PanelWindow {
     property var now: new Date()
 
     readonly property real headerHeight: Math.max(topClockGroup.implicitHeight, 22)
-    readonly property real headerDividerY: 7 + headerHeight + 5
+    readonly property real headerDividerY: 1 + headerHeight + 5
     readonly property real stripY: headerDividerY + 1 + 5
-    readonly property real bottomDividerY: stripY + 54 + 5
+    readonly property real bottomDividerY: stripY + 40 + 5
     readonly property real bottomRowY: bottomDividerY + 1 + 5
     readonly property real cardWidth: Math.min(introWindow.width - 32, Math.max(550, topClockGroup.implicitWidth + topRightGroup.implicitWidth + 36))
-    readonly property real cardHeight: bottomRowY + 24 + 7
+    readonly property real cardHeight: bottomRowY + 24 + 1
     readonly property real cardX: (introWindow.width - cardWidth) / 2
     readonly property real cardY: introWindow.height - cardHeight
 
@@ -114,9 +114,9 @@ PanelWindow {
         Rectangle {
             id: targetCard
             x: introWindow.lerp((introWindow.width - dockStrip.width - 18) / 2, introWindow.cardX, introWindow.morphProgress)
-            y: introWindow.lerp(introWindow.height - 72, introWindow.cardY, introWindow.morphProgress)
+            y: introWindow.lerp(introWindow.height - 58, introWindow.cardY, introWindow.morphProgress)
             width: introWindow.lerp(dockStrip.width + 18, introWindow.cardWidth, introWindow.morphProgress)
-            height: introWindow.lerp(62, introWindow.cardHeight, introWindow.morphProgress)
+            height: introWindow.lerp(48, introWindow.cardHeight, introWindow.morphProgress)
             radius: 14
             color: "#111722"
             border.color: "#3b4a63"
@@ -153,7 +153,7 @@ PanelWindow {
             readonly property real startX: (introWindow.width - implicitWidth) / 2
             readonly property real startY: introWindow.topBarY + (introWindow.topBarHeight - implicitHeight) / 2
             readonly property real endX: introWindow.cardX + 9
-            readonly property real endY: introWindow.cardY + 7
+            readonly property real endY: introWindow.cardY + 1
             x: introWindow.lerp(startX, endX, introWindow.morphProgress)
             y: introWindow.lerp(startY, endY, introWindow.morphProgress)
             spacing: 6
@@ -183,7 +183,7 @@ PanelWindow {
             readonly property real startX: introWindow.topBarRightX - implicitWidth - 10
             readonly property real startY: introWindow.topBarY + (introWindow.topBarHeight - implicitHeight) / 2
             readonly property real endX: introWindow.cardX + introWindow.cardWidth - implicitWidth - 9
-            readonly property real endY: introWindow.cardY + 7 + (introWindow.headerHeight - implicitHeight) / 2
+            readonly property real endY: introWindow.cardY + 1 + (introWindow.headerHeight - implicitHeight) / 2
             x: introWindow.lerp(startX, endX, introWindow.morphProgress)
             y: introWindow.lerp(startY, endY, introWindow.morphProgress)
             spacing: 3
@@ -254,7 +254,7 @@ PanelWindow {
 
             Repeater {
                 model: [
-                    { glyph: "󰕾", size: 18, leftMargin: 9 },
+                    { glyph: "󰕾", size: 18, leftMargin: 0 },
                     { glyph: "󰛨", size: 18, leftMargin: 0 },
                     { glyph: "󰂯", size: 12, leftMargin: 0 },
                     { glyph: "󰖩", size: 15, leftMargin: 0 },
@@ -286,14 +286,14 @@ PanelWindow {
             readonly property real startW: Math.min(introWindow.width - 64, 430)
             readonly property real endW: introWindow.cardWidth - 18
             readonly property real startX: (introWindow.width - startW) / 2
-            readonly property real startY: introWindow.height - 68
+            readonly property real startY: introWindow.height - 54
             readonly property real endX: introWindow.cardX + 9
             readonly property real endY: introWindow.cardY + introWindow.stripY
 
             x: introWindow.lerp(startX, endX, introWindow.morphProgress)
             y: introWindow.lerp(startY, endY, introWindow.morphProgress)
             width: introWindow.lerp(startW, endW, introWindow.morphProgress)
-            height: 54
+            height: 40
             radius: 8
             color: "#070b12"
             clip: true
@@ -476,9 +476,37 @@ PanelWindow {
                 font.pixelSize: 10
             }
 
+            Row {
+                spacing: 4
+
+                Repeater {
+                    model: [
+                        { label: "1", active: true },
+                        { label: "2", active: false }
+                    ]
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: 22
+                        height: 22
+                        radius: 6
+                        color: modelData.active ? "#1c2a42" : "#161d2a"
+                        border.color: modelData.active ? "#5476a4" : "#2b364a"
+                        border.width: 1
+                        Text {
+                            anchors.centerIn: parent
+                            text: modelData.label
+                            color: modelData.active ? "#abc7ff" : "#8092ab"
+                            font.family: "JetBrainsMono Nerd Font Mono"
+                            font.weight: Font.Light
+                            font.pixelSize: 10
+                        }
+                    }
+                }
+            }
+
             Repeater {
                 model: [
-                    { glyph: "+", size: 22 }
+                    { glyph: "+", size: 24 }
                 ]
                 delegate: Rectangle {
                     required property var modelData

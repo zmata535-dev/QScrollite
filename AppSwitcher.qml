@@ -681,7 +681,10 @@ PanelWindow {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.margins: switcherWindow.service.showSwitcherSystemControls ? 4 : 2
+                anchors.leftMargin: switcherWindow.service.showSwitcherSystemControls ? 4 : 2
+                anchors.rightMargin: switcherWindow.service.showSwitcherSystemControls ? 4 : 2
+                anchors.topMargin: 0
+                anchors.bottomMargin: 0
                 spacing: 6
 
                 // Keep the launcher fixed while the window and pinned app
@@ -748,7 +751,7 @@ PanelWindow {
                     id: appsStripContainer
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    Layout.preferredHeight: switcherWindow.service.showSwitcherSystemControls ? 46 : 42
+                    Layout.preferredHeight: 40
                     radius: 8
                     color: "transparent"
                     border.width: 0
@@ -1588,7 +1591,7 @@ RowLayout {
             550,
             Math.min(switcherWindow.width - 32, Math.max(500, mainCol.implicitWidth + 16)) * 0.9 + 17
         ))
-        height: mainCol.implicitHeight + 14
+        height: mainCol.implicitHeight + (switcherWindow.service.showSwitcherSystemControls ? 2 : 0)
 
         color: "#111722"
         radius: 14
@@ -1625,7 +1628,7 @@ RowLayout {
                 top: parent.top
                 left: parent.left
                 right: parent.right
-                topMargin: 7
+                topMargin: switcherWindow.service.showSwitcherSystemControls ? 1 : 0
                 leftMargin: 9
                 rightMargin: 9
             }
@@ -1699,7 +1702,7 @@ RowLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 80
                     Layout.preferredWidth: 360
-                    Layout.preferredHeight: 46
+                    Layout.preferredHeight: 40
                 }
 
                 Loader {
@@ -1955,7 +1958,7 @@ RowLayout {
                 visible: switcherWindow.service.showSwitcherSystemControls
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                Layout.preferredHeight: 54
+                Layout.preferredHeight: 40
             }
 
             Loader {
