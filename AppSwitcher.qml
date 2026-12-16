@@ -1535,7 +1535,9 @@ RowLayout {
             height: dialogColumn.implicitHeight + 32
             radius: 12
             color: switcherWindow.systemActionBackground(switcherWindow.pendingSystemAction)
-            border.color: switcherWindow.systemActionColor(switcherWindow.pendingSystemAction)
+            border.color: switcherWindow.pendingSystemAction === "shutdown"
+                ? "#6b1d2f"
+                : Qt.darker(switcherWindow.systemActionColor(switcherWindow.pendingSystemAction), 2.8)
             border.width: 1
 
             MouseArea { anchors.fill: parent; onClicked: {} }
@@ -1573,14 +1575,14 @@ RowLayout {
                         text: "Cancel"
                         background: Rectangle {
                             radius: 6
-                            color: parent.down ? "#78a832"
-                                : (parent.hovered ? "#a6df4f" : "#91c83e")
+                            color: parent.down ? "#16210c"
+                                : (parent.hovered ? "#273a15" : "#1c2a0f")
                             border.width: 1
-                            border.color: parent.hovered ? "#c2f77a" : "#79a931"
+                            border.color: parent.hovered ? "#4a6b28" : "#2f441a"
                         }
                         contentItem: Text {
                             text: parent.text
-                            color: "#17210b"
+                            color: "#c8e69a"
                             font: parent.font
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
@@ -1594,16 +1596,23 @@ RowLayout {
                         accent: true
                         background: Rectangle {
                             radius: 6
-                            color: Qt.darker(switcherWindow.systemActionColor(
-                                switcherWindow.pendingSystemAction), parent.down ? 1.35
-                                : (parent.hovered ? 1.15 : 1.0))
+                            color: switcherWindow.pendingSystemAction === "shutdown"
+                                ? (parent.down ? "#2b0b12" : (parent.hovered ? "#581625" : "#42101b"))
+                                : Qt.darker(switcherWindow.systemActionColor(
+                                    switcherWindow.pendingSystemAction), parent.down ? 3.8
+                                    : (parent.hovered ? 2.6 : 3.2))
                             border.width: 1
-                            border.color: Qt.lighter(switcherWindow.systemActionColor(
-                                switcherWindow.pendingSystemAction), parent.hovered ? 1.25 : 1.05)
+                            border.color: switcherWindow.pendingSystemAction === "shutdown"
+                                ? (parent.hovered ? "#962840" : "#6b1d2f")
+                                : Qt.darker(switcherWindow.systemActionColor(
+                                    switcherWindow.pendingSystemAction), parent.hovered ? 1.7 : 2.3)
                         }
                         contentItem: Text {
                             text: parent.text
-                            color: "#111722"
+                            color: switcherWindow.pendingSystemAction === "shutdown"
+                                ? "#f2b8c4"
+                                : Qt.lighter(switcherWindow.systemActionColor(
+                                    switcherWindow.pendingSystemAction), 1.3)
                             font: parent.font
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter

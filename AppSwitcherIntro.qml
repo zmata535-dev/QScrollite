@@ -259,7 +259,7 @@ PanelWindow {
                     { glyph: "󰂯", size: 12, leftMargin: 0 },
                     { glyph: "󰖩", size: 15, leftMargin: 0 },
                     { glyph: "󰂚", size: 15, leftMargin: 0 },
-                    { glyph: "⌄", size: 18, leftMargin: 0 }
+                    { glyph: "󰬦", size: 18, leftMargin: 0 }
                 ]
                 delegate: Rectangle {
                     required property var modelData
