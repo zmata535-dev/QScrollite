@@ -59,6 +59,7 @@ QtObject {
     property bool canOpen: true
     property bool idleConfigOpen: false
     property bool clockOpen: false
+    property bool compactClockHovered: false
     property var notificationService: null
     readonly property int unreadNotificationCount: notificationService ? notificationService.unread.length : 0
 
@@ -421,7 +422,7 @@ QtObject {
     }
 
     property var nativeClockCardIdleMonitor: IdleMonitor {
-        enabled: service.settingsLoaded && service.useNativeIdleMonitor && service.clockCardEnabled
+        enabled: service.settingsLoaded && service.useNativeIdleMonitor && service.clockCardEnabled && !service.compactClockHovered
         timeout: Math.max(1, Number(service.clockTimeout) || 9)
         respectInhibitors: true
         onIsIdleChanged: {

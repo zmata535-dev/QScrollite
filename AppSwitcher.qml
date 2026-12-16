@@ -1426,6 +1426,40 @@ RowLayout {
     }
 
     Component {
+        id: clockDisplayComponent
+
+        Item {
+            implicitWidth: clockDisplay.implicitWidth
+            implicitHeight: clockDisplay.implicitHeight
+
+            ColumnLayout {
+                id: clockDisplay
+                spacing: -5
+
+                Text {
+                    font.family: "JetBrainsMono Nerd Font Mono"
+                    font.weight: Font.Light
+                    text: Qt.formatDateTime(switcherWindow.now, "HH:mm")
+                    color: "#f1f5f9"
+                    font.pixelSize: 18
+                }
+
+                Loader {
+                    active: switcherWindow.service.showSwitcherSystemControls
+                    visible: switcherWindow.service.showSwitcherSystemControls
+                    sourceComponent: switcherDateComponent
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: switcherWindow.service.openCalendar()
+            }
+        }
+    }
+
+    Component {
         id: switcherDateComponent
 
                         Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;text: Qt.formatDateTime(switcherWindow.now, "dddd, dd MMM yy")
@@ -1640,31 +1674,11 @@ RowLayout {
                 Layout.fillWidth: true
                 spacing: 3
 
-                // Two-line Clock and Date
-                Item {
-                    implicitWidth: clockDisplay.implicitWidth
-                    implicitHeight: clockDisplay.implicitHeight
-
-                    ColumnLayout {
-                        id: clockDisplay
-                        spacing: -5
-
-                        Text { font.family: "JetBrainsMono Nerd Font Mono"; font.weight: Font.Light;text: Qt.formatDateTime(switcherWindow.now, "HH:mm")
-                            color: "#f1f5f9"
-                            font.pixelSize: 18}
-
-                        Loader {
-                            active: switcherWindow.service.showSwitcherSystemControls
-                            visible: switcherWindow.service.showSwitcherSystemControls
-                            sourceComponent: switcherDateComponent
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: switcherWindow.service.openCalendar()
-                    }
+                // Two-line Clock and Date (left side in normal mode)
+                Loader {
+                    active: switcherWindow.service.showSwitcherSystemControls
+                    visible: active
+                    sourceComponent: clockDisplayComponent
                 }
 
                 Loader {
@@ -1673,27 +1687,6 @@ RowLayout {
                     Layout.preferredWidth: 24
                     Layout.preferredHeight: 24
                     sourceComponent: nextWorkspaceButtonComponent
-                }
-
-                Loader {
-                    active: !switcherWindow.service.showSwitcherSystemControls
-                    visible: !switcherWindow.service.showSwitcherSystemControls
-                    Layout.preferredWidth: 22
-                    Layout.preferredHeight: 22
-                    sourceComponent: compactSettingsButtonComponent
-                }
-
-                Loader {
-                    active: !switcherWindow.service.showSwitcherSystemControls
-                    visible: !switcherWindow.service.showSwitcherSystemControls
-                    sourceComponent: compactShutdownButtonComponent
-                }
-
-                // Extra session actions near power button in expanded one-row mode
-                Loader {
-                    active: !switcherWindow.service.showSwitcherSystemControls && switcherWindow.showCompactHiddenButtons
-                    visible: active
-                    sourceComponent: compactSessionExtrasComponent
                 }
 
                 Item {
@@ -1713,7 +1706,7 @@ RowLayout {
                 }
 
                 RowLayout {
-                    visible: switcherWindow.hasFocusedApp
+                    visible: switcherWindow.hasFocusedApp && switcherWindow.showActionControls
                     spacing: 4
 
                     Repeater {
@@ -1756,7 +1749,7 @@ RowLayout {
 
                 // Fullscreen control follows the column-width presets.
                 SwitcherIconButton {
-                    visible: switcherWindow.hasFocusedApp
+                    visible: switcherWindow.hasFocusedApp && switcherWindow.showActionControls
                     Layout.rightMargin: 9
                     glyph: "⛶"
                     glyphSize: 18
@@ -1819,23 +1812,9 @@ RowLayout {
                     }
                 }
 
-                SwitcherIconButton {
-                    visible: !switcherWindow.service.showSwitcherSystemControls
-                    glyph: switcherWindow.showCompactHiddenButtons ? ">" : "<"
-                    glyphSize: 16
-                    activeHighlight: switcherWindow.showCompactHiddenButtons
-                    tooltipText: switcherWindow.showCompactHiddenButtons ? "Hide extra buttons" : "Show hidden buttons"
-                    onClicked: {
-                        switcherWindow.showCompactHiddenButtons = !switcherWindow.showCompactHiddenButtons
-                        if (switcherWindow.showCompactHiddenButtons) {
-                            switcherWindow.service.refreshNetwork()
-                            switcherWindow.service.refreshBluetooth()
-                        }
-                    }
-                }
-
                 // Audio mixer
                 SwitcherIconButton {
+                    visible: switcherWindow.showActionControls
                     glyph: switcherWindow.service.volumeMuted ? "󰝟" : "󰕾"
                     glyphSize: 18
                     normalColor: switcherWindow.service.volumeMuted ? "#32191f"
@@ -1885,6 +1864,7 @@ RowLayout {
                 }
 
                 SwitcherIconButton {
+                    visible: switcherWindow.showActionControls
                     glyph: switcherWindow.service.doNotDisturb ? "󰂛" : "󰂚"
                     glyphSize: 15
                     normalColor: switcherWindow.service.doNotDisturb ? "#3a2935" : "#161d2a"
@@ -1936,9 +1916,51 @@ RowLayout {
                     }
                 }
 
+                Loader {
+                    active: !switcherWindow.service.showSwitcherSystemControls && switcherWindow.showCompactHiddenButtons
+                    visible: active
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                    sourceComponent: compactSettingsButtonComponent
+                }
+
+                Loader {
+                    active: !switcherWindow.service.showSwitcherSystemControls && switcherWindow.showCompactHiddenButtons
+                    visible: active
+                    sourceComponent: compactShutdownButtonComponent
+                }
+
+                // Extra session actions in expanded one-row mode
+                Loader {
+                    active: !switcherWindow.service.showSwitcherSystemControls && switcherWindow.showCompactHiddenButtons
+                    visible: active
+                    sourceComponent: compactSessionExtrasComponent
+                }
+
+                SwitcherIconButton {
+                    visible: !switcherWindow.service.showSwitcherSystemControls
+                    glyph: switcherWindow.showCompactHiddenButtons ? "»" : "«"
+                    glyphSize: 16
+                    activeHighlight: switcherWindow.showCompactHiddenButtons
+                    tooltipText: switcherWindow.showCompactHiddenButtons ? "Hide extra buttons" : "Show hidden buttons"
+                    onClicked: {
+                        switcherWindow.showCompactHiddenButtons = !switcherWindow.showCompactHiddenButtons
+                        if (switcherWindow.showCompactHiddenButtons) {
+                            switcherWindow.service.refreshNetwork()
+                            switcherWindow.service.refreshBluetooth()
+                        }
+                    }
+                }
+
+                Loader {
+                    active: !switcherWindow.service.showSwitcherSystemControls
+                    visible: active
+                    sourceComponent: clockDisplayComponent
+                }
+
                 SwitcherIconButton {
                     id: switcherControlsButton
-                    glyph: switcherWindow.service.showSwitcherSystemControls ? "⌄" : "⌃"
+                    glyph: switcherWindow.service.showSwitcherSystemControls ? "󰬦" : "󰬬"
                     glyphSize: 18
                     onClicked: switcherWindow.toggleSwitcherSystemControls()
                 }

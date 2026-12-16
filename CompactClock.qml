@@ -62,6 +62,7 @@ PanelWindow {
     }
 
     onAnyPointerInsideChanged: {
+        service.compactClockHovered = anyPointerInside
         if (anyPointerInside) {
             pointerHidden = false
             pointerHideTimer.restart()
@@ -70,6 +71,13 @@ PanelWindow {
             pointerHidden = false
         }
     }
+
+    IdleInhibitor {
+        window: root
+        enabled: !root.service.useNativeIdleMonitor && root.anyPointerInside
+    }
+
+    Component.onDestruction: service.compactClockHovered = false
     readonly property var mediaPlayers: Mpris.players.values
     readonly property var availableMediaPlayers: {
         var result = [];
@@ -366,6 +374,11 @@ PanelWindow {
                 cursorShape: root.pointerHidden ? Qt.BlankCursor : Qt.PointingHandCursor
                 onPositionChanged: root.onPointerActivity()
                 onClicked: root.service.openCalendar()
+                ShellToolTip {
+                    parent: clockPointerMouse
+                    visible: clockPointerMouse.containsMouse
+                    text: Qt.formatDate(root.now, "dddd, dd MMM yyyy")
+                }
             }
 
             Item {

@@ -29,14 +29,11 @@ ShellRoot {
     }
 
     readonly property bool anyOtherModuleOpen:
-        notifications.notificationCenterOpen ||
-        root.qBindkeyOpen ||
         (!!root.wallpaperService && root.wallpaperService.selectorOpen) ||
         (!!switcherService && (
             switcherService.open || switcherService.appMenuOpen || switcherService.appMenuPending ||
             switcherService.qSysMonOpen || switcherService.networkOpen || switcherService.bluetoothOpen ||
             switcherService.calendarOpen || switcherService.calendarPending ||
-            switcherService.gDictCalcOpen || switcherService.qNoteOpen || switcherService.clipboardOpen ||
             switcherService.qTextPickerOpen || switcherService.qTextPickerCapturing ||
             switcherService.colorPickerActive || switcherService.clockOpen ||
             switcherService.clockCloseRequested || switcherService.idleConfigOpen ||
