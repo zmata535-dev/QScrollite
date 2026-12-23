@@ -34,6 +34,7 @@ LINK_BIN=true
 INSTALL_DEPS=false
 INSTALL_SYSTEMD=false
 APPLY_THEME=false
+SETUP_HYPRLAND=false
 CHECK_ONLY=false
 UNINSTALL=false
 
@@ -52,6 +53,7 @@ ${C_BOLD}OPTIONS:${C_RESET}
     --no-bin                      Do not create ~/.local/bin/qs-ctl link
     --systemd                     Install and enable systemd user service (quickshell.service)
     --theme                       Apply QScrollite card color palette to GTK2/3/4, Qt, and KDE
+    --hyprland                    Apply QScrollite scrolling layout & binds to Hyprland Lua config
     --check                       Only check dependencies and environment without installing
     --uninstall                   Remove links and installed services created by this installer
     -h, --help                    Show this help message
@@ -92,6 +94,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --theme)
             APPLY_THEME=true
+            shift
+            ;;
+        --hyprland)
+            SETUP_HYPRLAND=true
             shift
             ;;
         --check)
@@ -369,6 +375,10 @@ initialize_state_files() {
         chmod +x "$target/apply-system-theme.py"
         log_ok "apply-system-theme.py marked executable"
     fi
+    if [ -f "$target/setup-hyprland.sh" ]; then
+        chmod +x "$target/setup-hyprland.sh"
+        log_ok "setup-hyprland.sh marked executable"
+    fi
     if [ -f "$target/bin/qs-ctl" ]; then
         chmod +x "$target/bin/qs-ctl"
         log_ok "bin/qs-ctl marked executable"
@@ -450,6 +460,20 @@ apply_system_theme() {
     fi
 }
 
+setup_hyprland_config() {
+    if [ "$SETUP_HYPRLAND" = false ]; then
+        return 0
+    fi
+
+    log_step "Configuring Hyprland for QScrollite"
+    local script="$SOURCE_DIR/setup-hyprland.sh"
+    if [ -f "$script" ]; then
+        "$script" || log_warn "setup-hyprland.sh exited with warnings."
+    else
+        log_warn "setup-hyprland.sh not found; skipping Hyprland setup."
+    fi
+}
+
 uninstall() {
     log_step "Uninstalling QScrollite"
 
@@ -497,6 +521,7 @@ initialize_state_files
 install_binary_helper
 install_systemd_service
 apply_system_theme
+setup_hyprland_config
 
 log_step "Installation Summary"
 printf "%bQuickshell setup is ready!%b\n\n" "$C_GREEN$C_BOLD" "$C_RESET"

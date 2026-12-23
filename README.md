@@ -47,6 +47,9 @@ A feature-packed desktop shell built with [Quickshell](https://git.outfoxxed.me/
 - **Matching GTK & Qt System Theme (`apply-system-theme.py`)**
   - Applies QScrollite's dark slate-navy card palette across GTK2/3/4, `gsettings`, `xsettingsd`, KDE (`kdeglobals` / `QScrolliteDark.colors`), and `qt5ct`/`qt6ct` (with automatic backups and contrast/CSS verification).
 
+- **Hyprland Scrolling Setup (`setup-hyprland.sh`)**
+  - Idempotently configures Hyprland Lua configs (`hyprland.lua`, or split `looknfeel.lua` / `input.lua` on Omarchy) with scrolling layout (`column_width = 0.69`), QScrollite card borders/glow (`#3b4a63`), blur, layer-over-fullscreen rules, cursor no-warp settings, `follow_mouse = 2`, QScrollite IPC keybinds, and optional Omarchy workspace tweaks.
+
 ---
 
 ## Dependencies
@@ -225,6 +228,41 @@ exec quickshell
 
 ---
 
+## Hyprland Setup (`setup-hyprland.sh`)
+
+To apply the merged Hyprland Lua configuration tuned for QScrollite's scrolling layout (with automatic backups and idempotent `-- BEGIN` / `-- END` blocks):
+
+```bash
+./setup-hyprland.sh
+```
+
+Or run it as part of installation:
+
+```bash
+./install.sh --hyprland
+```
+
+What it configures:
+- **Target detection**: Updates `~/.config/hypr/looknfeel.lua` and `~/.config/hypr/input.lua` when both exist (Omarchy-style split config), otherwise updates `~/.config/hypr/hyprland.lua` directly.
+- **Look & Feel**: `scrolling` layout (`column_width = 0.69`, `fullscreen_on_one_column = false`, `focus_fit_method = 0`, `wrap_focus = false`), gaps (`gaps_in = 2`, `gaps_out = 3`), `border_size = 1`, QScrollite card border & glow (`rgba(3b4a63ff)` active / `rgba(000000b0)` inactive), rounding (`5`), opacity (`1.0` / `0.92`), blur, and optional border shadow (`--with-shadow`, using the `border_color()` helper).
+- **Layers & Cursor**: `allow_new_top_layers_over_existing_fullscreen = true` so QScrollite cards appear above fullscreen windows, plus all `cursor` warp-disable options.
+- **Input**: `follow_mouse = 2` (scroll hovered columns without stealing keyboard focus until clicked; pass `--follow-mouse 0` for Omarchy's click-only behavior).
+- **QScrollite Keybinds**: All `qs ipc call ...` binds (`appmenu`, `switcher`, `qsysmon`, `calendar`, `qnote`, `qgoogle`, `qbindkey`, `gdictcalc`, `wallpaper`, `notifications`, `qtextpicker`, `clipboard`), `systemctl --user restart quickshell.service`, and scrolling column focus/swap binds.
+- **Optional Omarchy steps**: When the `omarchy` CLI is installed (and `--skip-omarchy` is not set), sets scrolling as the default workspace layout and patches `omarchy.workspaces` to show 3 default workspaces.
+- **Reload & Verify**: Runs `hyprctl reload` and checks `hyprctl configerrors` when inside an active Hyprland session.
+
+```bash
+./setup-hyprland.sh --dry-run          # Preview changes only
+./setup-hyprland.sh --no-binds         # Skip QScrollite keybindings block
+./setup-hyprland.sh --with-shadow      # Enable Omarchy-style border shadow
+./setup-hyprland.sh --follow-mouse 0   # Disable hover pointer focus
+./setup-hyprland.sh --skip-omarchy     # Skip Omarchy CLI steps
+```
+
+> **Note**: Idle/lock timeouts (`~/.config/hypr/hypridle.conf`) are managed separately from the shell via `QSetting.qml` and `apply-idle-settings.py`.
+
+---
+
 ## System Theme Matching (GTK & Qt)
 
 To keep GTK2/3/4 and Qt/KDE applications in the same color palette as QScrollite's cards, run the included script:
@@ -304,6 +342,7 @@ To roll back, restore files from `~/.config/theme-backup-qscrollite/<timestamp>/
 ├── WindowSwitcherService.qml    # Window manager bridge
 ├── apply-idle-settings.py       # Idle daemon config helper
 ├── apply-system-theme.py        # Applies QScrollite card palette to GTK & Qt/KDE
+├── setup-hyprland.sh            # Applies QScrollite scrolling config & binds to Hyprland
 ├── install.sh                   # Distro installer & environment validator
 ├── quickshell.service           # Systemd user unit template
 └── bin/
