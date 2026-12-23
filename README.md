@@ -44,6 +44,9 @@ A feature-packed desktop shell built with [Quickshell](https://git.outfoxxed.me/
 - **Unified IPC & CLI Controller (`bin/qs-ctl`)**
   - Control any widget or service over IPC using a simple CLI helper.
 
+- **Matching GTK & Qt System Theme (`apply-system-theme.py`)**
+  - Applies QScrollite's dark slate-navy card palette across GTK2/3/4, `gsettings`, `xsettingsd`, KDE (`kdeglobals` / `QScrolliteDark.colors`), and `qt5ct`/`qt6ct` (with automatic backups and contrast/CSS verification).
+
 ---
 
 ## Dependencies
@@ -222,6 +225,63 @@ exec quickshell
 
 ---
 
+## System Theme Matching (GTK & Qt)
+
+To keep GTK2/3/4 and Qt/KDE applications in the same color palette as QScrollite's cards, run the included script:
+
+```bash
+./apply-system-theme.py --verify
+```
+
+Or run it as part of installation:
+
+```bash
+./install.sh --theme
+```
+
+### Card Color Palette
+
+| Role | Hex | Usage |
+|------|-----|-------|
+| Deep / Inset | `#070b12` | Tooltips, deep backdrops |
+| View / Base | `#0b0f17` | Scroll wells, lists, text views |
+| Window / Card | `#111722` | Windows, headerbars, sidebars, popovers |
+| Control Surface | `#161d2a` | Buttons, text inputs, dropdowns |
+| Hover / Active Tint | `#273650` / `#22334f` | Hovered buttons, checked controls |
+| Borders | `#2b364a` / `#3b4a63` | Controls, dividers, card frames |
+| Selection Fill | `#5476a4` (white text) | Selected items & text highlights |
+| Accent / Focus | `#abc7ff` | Active glyphs, links, focus borders |
+| Headings / Body / Muted / Disabled | `#e2e8f0` / `#dce5f2` / `#94a3b8` / `#657188` | Typography |
+| Danger / Warning / Success | `#a83245` (`#ff6b81`) / `#b87e28` (`#e6ad58`, fg `#0b0f17`) / `#2d7a4c` (`#4ade80`) | Semantic states |
+
+### How It Works
+
+1. **Backups**: Before changing anything, existing files under `~/.config/{gtk-3.0,gtk-4.0,qt5ct,qt6ct,xsettingsd,kdeglobals}` and `~/.local/share/color-schemes/QScrolliteDark.colors` are copied to `~/.config/theme-backup-qscrollite/<timestamp>/`.
+2. **GTK2/3/4 Theme Generation**:
+   - Auto-detects the currently active dark GTK theme (or pass `--base-theme <name>`), clones it to `~/.themes/QScrollite-Dark` (leaving the original untouched), and performs property-aware color remapping so fill colors keep WCAG AA contrast (`#5476a4` for white-text fills, `#abc7ff` for text/borders/focus accents, `#0b0f17` foreground on warning fills).
+   - Appends QScrollite card override rules (preserving `.titlebutton` window controls) to GTK3/GTK4 CSS.
+   - Updates `~/.config/gtk-3.0/`, `~/.config/gtk-4.0/`, `gsettings` (`gtk-theme`, `color-scheme`), and `~/.config/xsettingsd/xsettingsd.conf` if present.
+   - If no base dark theme is installed, still writes standalone `colors.css` and `gtk.css` overrides.
+3. **Qt & KDE Synchronization**:
+   - When `QT_QPA_PLATFORMTHEME=gtk3` is used (Qt6 `libqgtk3.so`), Qt apps automatically inherit the active `QScrollite-Dark` GTK3 palette (`window #111722`, `button/entry #161d2a`, `view #0b0f17`).
+   - Writes `~/.config/kdeglobals` and `~/.local/share/color-schemes/QScrolliteDark.colors` for KDE/Qt apps such as Dolphin.
+   - Writes `~/.config/qt5ct/colors/qscrollite.conf`, `~/.config/qt6ct/colors/qscrollite.conf`, and updates `qt5ct.conf`/`qt6ct.conf` with absolute paths (preserving existing icon theme and style).
+4. **Verification**: `--verify` (or `--verify-only`) reports WCAG contrast ratios, checks for leftover legacy hex colors, and parses GTK3/GTK4 CSS via PyGObject when available.
+
+### Common Options
+
+```bash
+./apply-system-theme.py --dry-run                 # Preview changes only
+./apply-system-theme.py --base-theme pearOS-Dark-solid
+./apply-system-theme.py --gtk-only                # Only update GTK2/3/4
+./apply-system-theme.py --qt-only                 # Only update Qt/KDE schemes
+./apply-system-theme.py --verify-only             # Verify current setup
+```
+
+To roll back, restore files from `~/.config/theme-backup-qscrollite/<timestamp>/` and switch your GTK theme back via `gsettings set org.gnome.desktop.interface gtk-theme '<previous-theme>'`.
+
+---
+
 ## File Structure
 
 ```text
@@ -243,6 +303,7 @@ exec quickshell
 ├── WallpaperService.qml         # Wallpaper scanner & slideshow manager
 ├── WindowSwitcherService.qml    # Window manager bridge
 ├── apply-idle-settings.py       # Idle daemon config helper
+├── apply-system-theme.py        # Applies QScrollite card palette to GTK & Qt/KDE
 ├── install.sh                   # Distro installer & environment validator
 ├── quickshell.service           # Systemd user unit template
 └── bin/

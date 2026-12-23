@@ -33,6 +33,7 @@ MODE="auto" # auto, symlink, copy, in-place
 LINK_BIN=true
 INSTALL_DEPS=false
 INSTALL_SYSTEMD=false
+APPLY_THEME=false
 CHECK_ONLY=false
 UNINSTALL=false
 
@@ -50,6 +51,7 @@ ${C_BOLD}OPTIONS:${C_RESET}
     --install-deps                Automatically install missing dependencies via package manager
     --no-bin                      Do not create ~/.local/bin/qs-ctl link
     --systemd                     Install and enable systemd user service (quickshell.service)
+    --theme                       Apply QScrollite card color palette to GTK2/3/4, Qt, and KDE
     --check                       Only check dependencies and environment without installing
     --uninstall                   Remove links and installed services created by this installer
     -h, --help                    Show this help message
@@ -86,6 +88,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --systemd)
             INSTALL_SYSTEMD=true
+            shift
+            ;;
+        --theme)
+            APPLY_THEME=true
             shift
             ;;
         --check)
@@ -359,6 +365,10 @@ initialize_state_files() {
         chmod +x "$target/apply-idle-settings.py"
         log_ok "apply-idle-settings.py marked executable"
     fi
+    if [ -f "$target/apply-system-theme.py" ]; then
+        chmod +x "$target/apply-system-theme.py"
+        log_ok "apply-system-theme.py marked executable"
+    fi
     if [ -f "$target/bin/qs-ctl" ]; then
         chmod +x "$target/bin/qs-ctl"
         log_ok "bin/qs-ctl marked executable"
@@ -426,6 +436,20 @@ install_systemd_service() {
     fi
 }
 
+apply_system_theme() {
+    if [ "$APPLY_THEME" = false ]; then
+        return 0
+    fi
+
+    log_step "Applying QScrollite System Theme (GTK & Qt)"
+    local script="$SOURCE_DIR/apply-system-theme.py"
+    if [ -f "$script" ] && command -v python3 >/dev/null 2>&1; then
+        python3 "$script" --verify || log_warn "Theme script exited with warnings."
+    else
+        log_warn "apply-system-theme.py or python3 not found; skipping theme setup."
+    fi
+}
+
 uninstall() {
     log_step "Uninstalling QScrollite"
 
@@ -472,6 +496,7 @@ setup_target_directory
 initialize_state_files
 install_binary_helper
 install_systemd_service
+apply_system_theme
 
 log_step "Installation Summary"
 printf "%bQuickshell setup is ready!%b\n\n" "$C_GREEN$C_BOLD" "$C_RESET"
