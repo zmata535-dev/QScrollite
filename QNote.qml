@@ -275,15 +275,15 @@ PanelWindow {
         Qt.callLater(function() {
             if (!root.visible || root.closing || root.width <= 0 || noteCard.width <= 0) return
             root.positionOppositeFocusedWindow()
-            root.cardX = PanelPlacement.leftEntryX(root.screen.x, noteCard.width, 12)
+            root.cardX = PanelPlacement.entryX(root.openTargetX, root.width, noteCard.width, root.screen.x, 12)
             slideIn.to = root.openTargetX
             slideIn.restart()
         })
     }
 
-    function repositionAfterSwitcher() {
+    function repositionAfterSwitcher(ignoreSwitcher) {
         Qt.callLater(function() {
-            if (!root.visible || root.closing || PanelPlacement.switcherActive(root.service)) return
+            if (!root.visible || root.closing || (!ignoreSwitcher && PanelPlacement.switcherActive(root.service))) return
             root.positionOppositeFocusedWindow()
             slideIn.stop()
             slideIn.to = root.openTargetX
@@ -303,8 +303,8 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
-        function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
-        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher() }
+        function onMoveCardsRightRequested() { root.repositionAfterSwitcher(true) }
+        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher(true) }
     }
 
     Shortcut {
@@ -337,12 +337,17 @@ PanelWindow {
     Component.onCompleted: {
         if (service && service.registerCardPlacement) {
             service.registerCardPlacement("qnote", function() {
-                return { visible: root.visible, width: noteCard.width, x: root.cardX }
+                return { visible: root.visible && !root.closing, width: noteCard.width, x: root.cardX }
             })
         }
         ensureNotes()
         consumePendingClipboardNote()
         openFromOppositeSide()
+    }
+
+    Component.onDestruction: {
+        if (service && service.unregisterCardPlacement)
+            service.unregisterCardPlacement("qnote")
     }
 
     onWidthChanged: {

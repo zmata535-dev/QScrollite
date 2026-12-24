@@ -13,6 +13,7 @@ function focusedWindowIsLeft(service, screenX, screenWidth) {
         for (var j = 0; j < windows.length; j++) {
             var window = windows[j]
             if (String(window.id) !== activeId) continue
+            if (Number(window.width || 0) <= 0) return false
             var windowCenterX = Number(window.x || 0) + Number(window.width || 0) / 2
             return windowCenterX < Number(screenX || 0) + Number(screenWidth || 0) / 2
         }
@@ -84,5 +85,5 @@ function entryX(targetX, screenWidth, panelWidth, screenX, margin) {
 }
 
 function leftEntryX(screenX, panelWidth, margin) {
-    return Number(screenX || 0) - Number(panelWidth || 0) - Number(margin || 12)
+    return -Number(panelWidth || 0) - Number(margin || 12)
 }

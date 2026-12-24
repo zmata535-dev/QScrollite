@@ -24,20 +24,33 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     mask: Region { item: triggerArea }
 
+    Timer {
+        id: revealAfterExit
+        interval: 280
+        repeat: false
+        onTriggered: {
+            if (edge.service.dismissedManually && !edge.service.open && !edge.service.closing)
+                edge.service.showFromEdge()
+        }
+    }
+
     MouseArea {
         id: triggerArea
         width: parent.width * 0.20
         height: parent.height
         anchors.horizontalCenter: parent.horizontalCenter
-        acceptedButtons: edge.service.open
-            ? Qt.LeftButton | Qt.RightButton
-            : Qt.NoButton
+        acceptedButtons: Qt.LeftButton
         hoverEnabled: true
         onEntered: edge.service.toggleFromEdge()
+        onExited: {
+            if (edge.service.dismissedManually)
+                revealAfterExit.restart()
+        }
         onPressed: function(mouse) {
             edge.service.close()
-            if (mouse.button === Qt.LeftButton)
-                edge.service.openCalendar()
+            edge.service.dismissedManually = false
+            revealAfterExit.stop()
+            edge.service.openCalendar()
         }
     }
 }

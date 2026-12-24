@@ -14,6 +14,7 @@ ShellRoot {
     property bool qBindkeyCapturing: false
     readonly property bool keepSwitcherForStickyPanels:
         switcherService.qNoteOpen ||
+        switcherService.qGoogleOpen ||
         switcherService.gDictCalcOpen ||
         switcherService.clipboardOpen ||
         switcherService.qTextPickerOpen ||
@@ -75,6 +76,7 @@ ShellRoot {
             switcherService.gDictCalcOpen = false
             switcherService.qSysMonOpen = false
             switcherService.qNoteOpen = false
+            switcherService.qGoogleOpen = false
             switcherService.clipboardOpen = false
             switcherService.qTextPickerOpen = false
             switcherService.qBindkeyOpen = false
@@ -99,7 +101,7 @@ ShellRoot {
             (!!switcherService && (
                 switcherService.open || switcherService.bluetoothOpen || switcherService.networkOpen || switcherService.appMenuOpen ||
                 switcherService.appMenuPending || switcherService.gDictCalcOpen || switcherService.qSysMonOpen ||
-                switcherService.qNoteOpen || switcherService.clipboardOpen || switcherService.qTextPickerOpen ||
+                switcherService.qNoteOpen || switcherService.qGoogleOpen || switcherService.clipboardOpen || switcherService.qTextPickerOpen ||
                 switcherService.calendarOpen || switcherService.calendarPending || switcherService.clockOpen ||
                 switcherService.idleConfigOpen))
         onActivated: {
@@ -335,6 +337,14 @@ ShellRoot {
         active: !!switcherService && switcherService.qNoteOpen && switcherService.qNoteStorageReady
 
         QNote {
+            service: switcherService
+        }
+    }
+
+    LazyLoader {
+        active: !!switcherService && switcherService.qGoogleOpen
+
+        QGoogle {
             service: switcherService
         }
     }
@@ -750,6 +760,29 @@ ShellRoot {
         function close(): void {
             if (!switcherService) return;
             switcherService.closeQNote();
+        }
+    }
+
+    IpcHandler {
+        target: "qgoogle"
+
+        function open(): void {
+            if (!switcherService) return;
+            switcherService.openQGoogle();
+        }
+
+        function toggle(): string {
+            if (!switcherService) return "unavailable (CompactClock active)";
+            if (switcherService.qGoogleOpen)
+                switcherService.closeQGoogle();
+            else
+                switcherService.openQGoogle();
+            return switcherService.qGoogleOpen ? "open" : "closed";
+        }
+
+        function close(): void {
+            if (!switcherService) return;
+            switcherService.closeQGoogle();
         }
     }
 

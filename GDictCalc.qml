@@ -53,12 +53,12 @@ PanelWindow {
 
     function placeOppositeFocusedWindow() {
         updateOpenTarget()
-        cardX = PanelPlacement.leftEntryX(root.screen.x, card.width, 12)
+        cardX = PanelPlacement.entryX(openTargetX, root.width, card.width, root.screen.x, 12)
     }
 
-    function repositionForFocusedApp(force) {
+    function repositionForFocusedApp(force, ignoreSwitcher) {
         Qt.callLater(function() {
-            if (!root.visible || PanelPlacement.switcherActive(root.service)) return
+            if (!root.visible || (!ignoreSwitcher && PanelPlacement.switcherActive(root.service))) return
             var activeId = String(root.service.activeWindowId || "")
             if (!force && (!activeId || activeId === root.focusAtOpen)) return
             root.focusAtOpen = activeId
@@ -133,8 +133,8 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!root.service.appSwitcherHovered) root.repositionForFocusedApp(true)
         }
-        function onMoveCardsRightRequested() { root.repositionForFocusedApp(true) }
-        function onMoveCardsLeftRequested() { root.repositionForFocusedApp(true) }
+        function onMoveCardsRightRequested() { root.repositionForFocusedApp(true, true) }
+        function onMoveCardsLeftRequested() { root.repositionForFocusedApp(true, true) }
     }
 
     Shortcut {
@@ -636,6 +636,11 @@ PanelWindow {
             })
         }
         if (visible) openAtOppositeSide()
+    }
+
+    Component.onDestruction: {
+        if (service && service.unregisterCardPlacement)
+            service.unregisterCardPlacement("gdictcalc")
     }
 
     onWidthChanged: {

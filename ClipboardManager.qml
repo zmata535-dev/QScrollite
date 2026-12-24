@@ -42,9 +42,9 @@ PanelWindow {
         })
     }
 
-    function repositionAfterSwitcher() {
+    function repositionAfterSwitcher(ignoreSwitcher) {
         Qt.callLater(function() {
-            if (!root.visible || PanelPlacement.switcherActive(root.service)) return
+            if (!root.visible || (!ignoreSwitcher && PanelPlacement.switcherActive(root.service))) return
             root.positionOppositeFocusedWindow()
             slideIn.stop()
             slideIn.to = root.openTargetX
@@ -68,8 +68,8 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
-        function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
-        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher() }
+        function onMoveCardsRightRequested() { root.repositionAfterSwitcher(true) }
+        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher(true) }
     }
 
     onVisibleChanged: {
@@ -88,6 +88,11 @@ PanelWindow {
             })
         }
         if (visible) openFromOppositeSide()
+    }
+
+    Component.onDestruction: {
+        if (service && service.unregisterCardPlacement)
+            service.unregisterCardPlacement("clipboard")
     }
 
     onWidthChanged: {

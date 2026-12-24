@@ -50,6 +50,7 @@ PanelWindow {
         { target: "gdictcalc",     action: "open",         label: "GDictCalc" },
         { target: "qsysmon",       action: "open",         label: "QSysMon" },
         { target: "qnote",         action: "toggle",       label: "QNote" },
+        { target: "qgoogle",       action: "toggle",       label: "QGoogle" },
         { target: "clipboard",     action: "toggle",       label: "Clipboard" },
         { target: "qtextpicker",   action: "toggle",       label: "QTextPicker" },
         { target: "colorpicker",   action: "pick",         label: "Color Picker" },
@@ -496,9 +497,9 @@ PanelWindow {
         openTargetX = Math.max(margin, Math.min(requestedX, maxX))
     }
 
-    function repositionAfterSwitcher() {
+    function repositionAfterSwitcher(ignoreSwitcher) {
         Qt.callLater(function() {
-            if (!root.visible || PanelPlacement.switcherActive(root.service)) return
+            if (!root.visible || (!ignoreSwitcher && PanelPlacement.switcherActive(root.service))) return
             root.positionOppositeFocusedWindow()
             slideIn.stop()
             slideIn.to = root.openTargetX
@@ -538,6 +539,11 @@ PanelWindow {
         }
     }
 
+    Component.onDestruction: {
+        if (service && service.unregisterCardPlacement)
+            service.unregisterCardPlacement("qbindkey")
+    }
+
     onWidthChanged: {
         if (visible && !slideIn.running && cardX !== openTargetX)
             openFromOppositeSide()
@@ -560,8 +566,8 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (root.service && !root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
-        function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
-        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher() }
+        function onMoveCardsRightRequested() { root.repositionAfterSwitcher(true) }
+        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher(true) }
     }
 
     Shortcut {

@@ -54,31 +54,44 @@ QtObject {
     property bool spreadCardsMode: false
     property var _cardGetters: ({})
     property var _spreadTargets: ({})
+    property real _spreadScreenX: 0
+    property real _spreadScreenWidth: 1920
     signal moveCardsRightRequested()
     signal moveCardsLeftRequested()
     onActiveWindowIdChanged: {
         forceCardsRight = false
         forceCardsLeft = false
         spreadCardsMode = false
+        _spreadTargets = ({})
     }
     function registerCardPlacement(panelId, getter) {
         _cardGetters[panelId] = getter
+        if (spreadCardsMode)
+            Qt.callLater(recomputeSpreadTargets)
+    }
+    function unregisterCardPlacement(panelId) {
+        if (_cardGetters[panelId]) {
+            delete _cardGetters[panelId]
+            if (spreadCardsMode)
+                Qt.callLater(recomputeSpreadTargets)
+        }
     }
     function moveOpenCardsToRight() {
         forceCardsLeft = false
         spreadCardsMode = false
+        _spreadTargets = ({})
         forceCardsRight = true
         moveCardsRightRequested()
     }
     function moveOpenCardsToLeft() {
         forceCardsRight = false
         spreadCardsMode = false
+        _spreadTargets = ({})
         forceCardsLeft = true
         moveCardsLeftRequested()
     }
-    function moveOpenCardsToBestView(screenX, screenWidth) {
-        forceCardsRight = false
-        forceCardsLeft = false
+    function recomputeSpreadTargets() {
+        if (!spreadCardsMode) return
         var openCards = []
         for (var id in _cardGetters) {
             if (!Object.prototype.hasOwnProperty.call(_cardGetters, id)) continue
@@ -101,14 +114,22 @@ QtObject {
             if (Math.abs(a.x - b.x) > 1) return a.x - b.x
             return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)
         })
-        _spreadTargets = PanelPlacement.computeSpreadTargets(this, openCards, screenX, screenWidth, 12, 12)
-        spreadCardsMode = true
+        _spreadTargets = PanelPlacement.computeSpreadTargets(this, openCards, _spreadScreenX, _spreadScreenWidth, 12, 12)
         moveCardsRightRequested()
+    }
+    function moveOpenCardsToBestView(screenX, screenWidth) {
+        forceCardsRight = false
+        forceCardsLeft = false
+        _spreadScreenX = Number(screenX || 0)
+        _spreadScreenWidth = Number(screenWidth || 1920)
+        spreadCardsMode = true
+        recomputeSpreadTargets()
     }
     property var sessionService: null
     property bool qSysMonOpen: false
     property bool qBindkeyOpen: false
     property bool qNoteOpen: false
+    property bool qGoogleOpen: false
     property string pendingClipboardNoteText: ""
     property alias qNoteNotes: qNoteStore.notes
     property alias qNoteCurrentIndex: qNoteStore.currentIndex
@@ -181,6 +202,7 @@ QtObject {
     property string activeCompositor: "hyprland"
     property string activeWindowId: ""
     property string activeWorkspaceId: ""
+    property int niriEmptyWorkspaceIdx: 1
     property bool activeWorkspaceEmpty: false
     property string lastEmptyWorkspaceKey: ""
     readonly property bool emptyWorkspaceModuleBlocked:
@@ -189,7 +211,7 @@ QtObject {
         gDictCalcOpen || qSysMonOpen || networkOpen || bluetoothOpen ||
         calendarOpen || calendarPending || calendarTimer.running ||
         clockOpen || clockOpenTimer.running ||
-        qNoteOpen || clipboardOpen ||
+        qNoteOpen || qGoogleOpen || clipboardOpen ||
         qTextPickerOpen || qTextPickerCapturing || colorPickerActive ||
         idleConfigOpen || wallpaperToggleTimer.running ||
         (!!wallpaperService && wallpaperService.selectorOpen) ||
@@ -634,20 +656,40 @@ QtObject {
         if (!windowsJson) return;
         var windows = JSON.parse(windowsJson);
         var focusedWorkspaceId = "";
-        var workspaces = workspacesJson ? JSON.parse(workspacesJson) : [];
-        for (var workspaceIndex = 0; workspaceIndex < workspaces.length; workspaceIndex++) {
-            if (workspaces[workspaceIndex].is_focused) {
-                focusedWorkspaceId = String(workspaces[workspaceIndex].id);
-                break;
+        var focusedWorkspaceIdx = "";
+        var niriWorkspaces = workspacesJson ? JSON.parse(workspacesJson) : [];
+        var niriWorkspaceById = {};
+        var maxWsIdx = 0;
+        for (var workspaceIndex = 0; workspaceIndex < niriWorkspaces.length; workspaceIndex++) {
+            var nws = niriWorkspaces[workspaceIndex];
+            if (!nws || nws.id === undefined) continue;
+            niriWorkspaceById[String(nws.id)] = nws;
+            var nwsIdx = Number(nws.idx !== undefined ? nws.idx : nws.id);
+            if (nwsIdx > maxWsIdx) maxWsIdx = nwsIdx;
+            if (nws.is_focused) {
+                focusedWorkspaceId = String(nws.id);
+                focusedWorkspaceIdx = String(nwsIdx);
             }
         }
-        service.activeWorkspaceId = focusedWorkspaceId;
+        service.activeWorkspaceId = focusedWorkspaceIdx || focusedWorkspaceId;
         service.activeWindowId = "";
+        var occupiedByRawId = {};
         var focusedWorkspaceWindowCount = 0;
         for (var windowIndex = 0; windowIndex < windows.length; windowIndex++) {
-            if (String(windows[windowIndex].workspace_id) === focusedWorkspaceId)
+            var rawWsId = String(windows[windowIndex].workspace_id);
+            occupiedByRawId[rawWsId] = true;
+            if (rawWsId === focusedWorkspaceId)
                 focusedWorkspaceWindowCount++;
         }
+        var emptyIdx = maxWsIdx + 1;
+        for (var ei = 0; ei < niriWorkspaces.length; ei++) {
+            var ews = niriWorkspaces[ei];
+            if (!ews || ews.id === undefined || occupiedByRawId[String(ews.id)]) continue;
+            var candidateIdx = Number(ews.idx !== undefined ? ews.idx : ews.id);
+            if (candidateIdx > 0 && candidateIdx < emptyIdx)
+                emptyIdx = candidateIdx;
+        }
+        service.niriEmptyWorkspaceIdx = Math.max(1, emptyIdx);
         if (focusedWorkspaceId)
             updateEmptyWorkspaceAction(focusedWorkspaceWindowCount === 0);
 
@@ -655,11 +697,14 @@ QtObject {
 
         for (var i = 0; i < windows.length; i++) {
             var w = windows[i];
-            var wsId = w.workspace_id || 1;
+            var rawId = w.workspace_id !== undefined ? String(w.workspace_id) : "1";
+            var wsMeta = niriWorkspaceById[rawId];
+            var wsId = (wsMeta && wsMeta.idx !== undefined) ? Number(wsMeta.idx) : (Number(rawId) || 1);
+            var wsName = (wsMeta && wsMeta.name) ? String(wsMeta.name) : wsId.toString();
             if (!wsMap[wsId]) {
                 wsMap[wsId] = {
                     id: wsId,
-                    name: wsId.toString(),
+                    name: wsName,
                     windows: []
                 };
             }
@@ -687,7 +732,7 @@ QtObject {
                 appId: appId,
                 icon: icon,
                 workspaceId: wsId,
-                workspaceName: wsId.toString(),
+                workspaceName: wsName,
                 floating: !!w.is_floating,
                 x: colIdx,
                 y: rowIdx,
@@ -1700,6 +1745,11 @@ QtObject {
     }
 
     function nextEmptyWorkspace() {
+        if (activeCompositor === "niri") {
+            focusWorkspace(niriEmptyWorkspaceIdx);
+            closeSwitcher(true);
+            return;
+        }
         var used = {};
         for (var i = 0; i < workspaces.length; i++) {
             var wsId = workspaces[i] && workspaces[i].id !== undefined ? String(workspaces[i].id) : "";
@@ -1908,7 +1958,7 @@ QtObject {
             }
             var wallpaperOpen = service.wallpaperService && service.wallpaperService.selectorOpen;
             if (service.externalCompactClockBusy || service.open || service.appMenuOpen || service.appMenuPending || service.gDictCalcOpen || service.qSysMonOpen ||
-                    service.qNoteOpen || service.clipboardOpen || service.qTextPickerOpen || service.qTextPickerCapturing ||
+                    service.qNoteOpen || service.qGoogleOpen || service.clipboardOpen || service.qTextPickerOpen || service.qTextPickerCapturing ||
                     service.networkOpen || service.bluetoothOpen || service.calendarOpen || service.calendarPending || service.idleConfigOpen ||
                     service.wallpaperToggleTimer.running || wallpaperOpen) {
                 restart();
@@ -2121,6 +2171,15 @@ QtObject {
 
     function closeQNote() {
         qNoteOpen = false;
+    }
+
+    function openQGoogle() {
+        raiseCardModule("qgoogle");
+        qGoogleOpen = true;
+    }
+
+    function closeQGoogle() {
+        qGoogleOpen = false;
     }
 
     function openClipboardManager() {

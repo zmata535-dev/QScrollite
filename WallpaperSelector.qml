@@ -43,9 +43,9 @@ PanelWindow {
         slideIn.restart()
     }
 
-    function repositionAfterSwitcher() {
+    function repositionAfterSwitcher(ignoreSwitcher) {
         Qt.callLater(function() {
-            if (!selectorWindow.visible || PanelPlacement.switcherActive(windowSwitcherService)) return
+            if (!selectorWindow.visible || (!ignoreSwitcher && PanelPlacement.switcherActive(windowSwitcherService))) return
             selectorWindow.positionOppositeFocusedWindow()
             if (Math.abs(cardX - openTargetX) < 0.5) return
             slideIn.stop()
@@ -97,8 +97,8 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!windowSwitcherService.appSwitcherHovered) selectorWindow.repositionAfterSwitcher()
         }
-        function onMoveCardsRightRequested() { selectorWindow.repositionAfterSwitcher() }
-        function onMoveCardsLeftRequested() { selectorWindow.repositionAfterSwitcher() }
+        function onMoveCardsRightRequested() { selectorWindow.repositionAfterSwitcher(true) }
+        function onMoveCardsLeftRequested() { selectorWindow.repositionAfterSwitcher(true) }
     }
 
     color: "#35080c16"
@@ -137,6 +137,11 @@ PanelWindow {
         if (windowSwitcherService) windowSwitcherService.raiseCardModule("wallpaper")
         openFromOppositeSide()
         scrollToCurrentWallpaper()
+    }
+
+    Component.onDestruction: {
+        if (windowSwitcherService && windowSwitcherService.unregisterCardPlacement)
+            windowSwitcherService.unregisterCardPlacement("wallpaper")
     }
 
     // Backdrop click dismisses modal

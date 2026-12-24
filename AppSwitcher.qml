@@ -111,8 +111,7 @@ PanelWindow {
     }
 
     function systemActionBackground(action) {
-        if (action === "shutdown") return "#160d10"
-        if (action === "reboot") return "#17120c"
+        if (action === "shutdown" || action === "reboot") return "#111722"
         if (action === "logout") return "#0d131c"
         return "#0b0f17"
     }
@@ -1535,9 +1534,7 @@ RowLayout {
             height: dialogColumn.implicitHeight + 32
             radius: 12
             color: switcherWindow.systemActionBackground(switcherWindow.pendingSystemAction)
-            border.color: switcherWindow.pendingSystemAction === "shutdown"
-                ? "#6b1d2f"
-                : Qt.darker(switcherWindow.systemActionColor(switcherWindow.pendingSystemAction), 2.8)
+            border.color: "#3b4a63"
             border.width: 1
 
             MouseArea { anchors.fill: parent; onClicked: {} }
@@ -1933,17 +1930,17 @@ RowLayout {
                     sourceComponent: compactSettingsButtonComponent
                 }
 
-                Loader {
-                    active: !switcherWindow.service.showSwitcherSystemControls && switcherWindow.showCompactHiddenButtons
-                    visible: active
-                    sourceComponent: compactShutdownButtonComponent
-                }
-
                 // Extra session actions in expanded one-row mode
                 Loader {
                     active: !switcherWindow.service.showSwitcherSystemControls && switcherWindow.showCompactHiddenButtons
                     visible: active
                     sourceComponent: compactSessionExtrasComponent
+                }
+
+                Loader {
+                    active: !switcherWindow.service.showSwitcherSystemControls && switcherWindow.showCompactHiddenButtons
+                    visible: active
+                    sourceComponent: compactShutdownButtonComponent
                 }
 
                 SwitcherIconButton {

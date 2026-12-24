@@ -65,15 +65,15 @@ PanelWindow {
             root.openingScheduled = false
             if (!root.visible || card.width <= 0 || root.width <= 0) return
             root.positionOppositeFocusedWindow()
-            root.cardX = PanelPlacement.leftEntryX(root.screen.x, card.width, 16)
+            root.cardX = PanelPlacement.entryX(root.openTargetX, root.width, card.width, root.screen.x, 16)
             slideIn.to = root.openTargetX
             slideIn.restart()
         })
     }
 
-    function repositionAfterSwitcher() {
+    function repositionAfterSwitcher(ignoreSwitcher) {
         Qt.callLater(function() {
-            if (!root.visible || PanelPlacement.switcherActive(root.service)) return
+            if (!root.visible || (!ignoreSwitcher && PanelPlacement.switcherActive(root.service))) return
             root.positionOppositeFocusedWindow()
             slideIn.stop()
             slideIn.to = root.openTargetX
@@ -90,8 +90,8 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
-        function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
-        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher() }
+        function onMoveCardsRightRequested() { root.repositionAfterSwitcher(true) }
+        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher(true) }
     }
 
     NumberAnimation {
@@ -117,6 +117,11 @@ PanelWindow {
         if (visible) openFromOppositeSide()
     }
 
+    Component.onDestruction: {
+        if (service && service.unregisterCardPlacement)
+            service.unregisterCardPlacement("qsysmon")
+    }
+
     onWidthChanged: {
         if (visible && !slideIn.running && cardX !== openTargetX)
             openFromOppositeSide()
@@ -131,6 +136,7 @@ PanelWindow {
     property string previousWifiIface: ""
     property string wifiInterface: ""
     property var temperatures: []
+    property var gpus: []
     property var cpuHistory: []
     property var memoryHistory: []
     property var diskHistory: []
@@ -352,6 +358,7 @@ PanelWindow {
                 }
             }
             root.temperatures = tempList
+            root.gpus = data.gpus || []
             if (!foundWifi) {
                 root.wifiInterface = ""
                 root.wifiSummary = "No wireless interface detected"
@@ -730,6 +737,66 @@ PanelWindow {
                             }
                         }
                     }
+                }
+
+                ColumnLayout {
+                    visible: root.expandedMetric === "" && root.gpus.length > 0
+                    Layout.fillWidth: true
+                    spacing: 6
+                    Text {
+                        text: root.gpus.length > 1 ? "GPUs" : "GPU"
+                        color: "#c4ccda"
+                        font.family: "JetBrainsMono Nerd Font Mono"
+                        font.pixelSize: 12
+                    }
+                    Repeater {
+                        model: root.gpus
+                        delegate: Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 36
+                            radius: 6
+                            color: "#161d2a"
+                            border.color: "#2b364a"
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.name
+                                    color: "#94a3b8"
+                                    font.family: "JetBrainsMono Nerd Font Mono"
+                                    font.pixelSize: 10
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    text: modelData.utilization === null || modelData.utilization === undefined
+                                        ? "—%"
+                                        : Number(modelData.utilization).toFixed(0) + "%"
+                                    color: root.accentColor
+                                    font.family: "JetBrainsMono Nerd Font Mono"
+                                    font.pixelSize: 11
+                                }
+                                Text {
+                                    visible: modelData.memoryTotalMiB !== null && modelData.memoryTotalMiB !== undefined
+                                    text: Number(modelData.memoryUsedMiB || 0).toFixed(0) + " / " + Number(modelData.memoryTotalMiB).toFixed(0) + " MiB"
+                                    color: "#70d4c4"
+                                    font.family: "JetBrainsMono Nerd Font Mono"
+                                    font.pixelSize: 10
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    visible: root.expandedMetric === "" && root.gpus.length === 0
+                    Layout.fillWidth: true
+                    text: "No GPU telemetry available"
+                    color: "#728097"
+                    font.family: "JetBrainsMono Nerd Font Mono"
+                    font.pixelSize: 10
                 }
 
                 ColumnLayout {

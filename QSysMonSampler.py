@@ -121,6 +121,69 @@ def read_temperatures():
     return result
 
 
+def read_gpus():
+    """Read GPU utilization and memory from sysfs, with nvidia-smi fallback."""
+    result = []
+    try:
+        cards = sorted(os.listdir("/sys/class/drm"))
+    except OSError:
+        cards = []
+    for card in cards:
+        if not re.fullmatch(r"card\d+", card):
+            continue
+        device = os.path.realpath(f"/sys/class/drm/{card}/device")
+        vendor = ""
+        try:
+            with open(os.path.join(device, "vendor"), encoding="ascii") as stream:
+                vendor = stream.read().strip().lower()
+        except OSError:
+            continue
+        if vendor not in ("0x1002", "0x8086", "0x10de"):
+            continue
+        name = {"0x1002": "AMD", "0x8086": "Intel", "0x10de": "NVIDIA"}[vendor]
+        try:
+            with open(os.path.join(device, "device"), encoding="ascii") as stream:
+                device_id = stream.read().strip()
+            name += f" GPU ({device_id})"
+        except OSError:
+            name += " GPU"
+        gpu = {"name": name, "utilization": None, "memoryUsedMiB": None,
+               "memoryTotalMiB": None}
+        try:
+            with open(os.path.join(device, "gpu_busy_percent"), encoding="ascii") as stream:
+                gpu["utilization"] = max(0, min(100, int(stream.read().strip())))
+        except (OSError, ValueError):
+            pass
+        for key, field in (("mem_info_vram_used", "memoryUsedMiB"),
+                           ("mem_info_vram_total", "memoryTotalMiB")):
+            try:
+                with open(os.path.join(device, key), encoding="ascii") as stream:
+                    gpu[field] = max(0, int(stream.read().strip()) // (1024 * 1024))
+            except (OSError, ValueError):
+                pass
+        result.append(gpu)
+
+    if shutil.which("nvidia-smi"):
+        query = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total",
+             "--format=csv,noheader,nounits"], capture_output=True, text=True,
+            check=False, timeout=2,
+        )
+        if query.returncode == 0:
+            result = [gpu for gpu in result if "NVIDIA" not in gpu["name"]]
+            for line in query.stdout.splitlines():
+                fields = [field.strip() for field in line.split(",")]
+                if len(fields) != 4:
+                    continue
+                try:
+                    result.append({"name": fields[0], "utilization": int(fields[1]),
+                                   "memoryUsedMiB": int(fields[2]),
+                                   "memoryTotalMiB": int(fields[3])})
+                except ValueError:
+                    continue
+    return result
+
+
 def read_wifi():
     wireless = "/proc/net/wireless"
     try:
@@ -276,6 +339,7 @@ def main():
         "network": network,
         "networkInterfaces": read_network_interfaces(),
         "temperatures": read_temperatures(),
+        "gpus": read_gpus(),
         "wifi": read_wifi(),
     }))
 

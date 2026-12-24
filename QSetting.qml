@@ -41,9 +41,9 @@ PanelWindow {
         settingsSlide.restart()
     }
 
-    function repositionAfterSwitcher() {
+    function repositionAfterSwitcher(ignoreSwitcher) {
         Qt.callLater(function() {
-            if (!root.visible || PanelPlacement.switcherActive(root.service)) return
+            if (!root.visible || (!ignoreSwitcher && PanelPlacement.switcherActive(root.service))) return
             root.positionOppositeFocusedWindow()
             settingsSlide.stop()
             settingsSlide.to = root.settingsTargetX
@@ -69,8 +69,8 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
-        function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
-        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher() }
+        function onMoveCardsRightRequested() { root.repositionAfterSwitcher(true) }
+        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher(true) }
     }
 
     property bool clockPreviewVisible: false
@@ -727,5 +727,10 @@ font.pixelSize: 17
         service.raiseCardModule("settings")
         openFromOppositeSide()
         Qt.callLater(function() { keyCatcher.forceActiveFocus() })
+    }
+
+    Component.onDestruction: {
+        if (service && service.unregisterCardPlacement)
+            service.unregisterCardPlacement("qsetting")
     }
 }

@@ -517,6 +517,7 @@ QtObject {
     }
 
     function showFromEdge() {
+        dismissedManually = false;
         request();
     }
 

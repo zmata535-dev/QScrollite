@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Services.Mpris
@@ -304,22 +305,48 @@ PanelWindow {
     Item {
         anchors.fill: parent
 
-        GlowBorder {
-            targetItem: compactCard
-            cornerRadius: compactCard.radius
-        }
-
-        Rectangle {
+        Shape {
             id: compactCard
             x: (root.width - width) / 2
             y: root.slideY
-            width: 69 + root.mediaControlsWidth
+            width: (69 + root.mediaControlsWidth) * 1.1
             height: 18
-            radius: 12
-            color: Qt.rgba(17 / 255, 23 / 255, 34 / 255, root.service.backgroundOpacity / 100)
-            border.color: "#3b4a63"
-            border.width: 1
+            readonly property real cornerRadius: Math.min(11, height / 2)
 
+            ShapePath {
+                id: compactCardPath
+                readonly property real r: compactCard.cornerRadius
+                readonly property real bottomR: compactCard.cornerRadius
+                readonly property real w: compactCard.width
+                readonly property real h: compactCard.height
+                fillColor: Qt.rgba(17 / 255, 23 / 255, 34 / 255, root.service.backgroundOpacity / 100)
+                strokeColor: "#3b4a63"
+                strokeWidth: 1
+                joinStyle: ShapePath.RoundJoin
+                startX: 0
+                startY: 0
+                PathArc { x: compactCardPath.r; y: compactCardPath.r; radiusX: compactCardPath.r; radiusY: compactCardPath.r; direction: PathArc.Clockwise }
+                PathLine { x: compactCardPath.r; y: compactCardPath.h - compactCardPath.bottomR }
+                PathCubic {
+                    x: 2 * compactCardPath.bottomR
+                    y: compactCardPath.h
+                    control1X: compactCardPath.r
+                    control1Y: compactCardPath.h - compactCardPath.bottomR * 0.35
+                    control2X: 2 * compactCardPath.bottomR - compactCardPath.bottomR * 0.35
+                    control2Y: compactCardPath.h
+                }
+                PathLine { x: compactCardPath.w - 2 * compactCardPath.bottomR; y: compactCardPath.h }
+                PathCubic {
+                    x: compactCardPath.w - compactCardPath.r
+                    y: compactCardPath.h - compactCardPath.bottomR
+                    control1X: compactCardPath.w - 2 * compactCardPath.bottomR + compactCardPath.bottomR * 0.35
+                    control1Y: compactCardPath.h
+                    control2X: compactCardPath.w - compactCardPath.r
+                    control2Y: compactCardPath.h - compactCardPath.bottomR * 0.35
+                }
+                PathLine { x: compactCardPath.w - compactCardPath.r; y: compactCardPath.r }
+                PathArc { x: compactCardPath.w; y: 0; radiusX: compactCardPath.r; radiusY: compactCardPath.r; direction: PathArc.Clockwise }
+            }
         }
 
         Rectangle {
@@ -360,7 +387,7 @@ PanelWindow {
 
         Item {
             id: clockButton
-            x: compactCard.x
+            x: compactCard.x + (compactCard.width - 69 - root.mediaControlsWidth) / 2
             y: compactCard.y
             width: 69
             height: compactCard.height
@@ -429,7 +456,7 @@ PanelWindow {
 
         Item {
             id: mediaControls
-            x: compactCard.x + 69
+            x: compactCard.x + (compactCard.width - 69 - root.mediaControlsWidth) / 2 + 69
             y: compactCard.y
             width: root.mediaControlsWidth
             height: compactCard.height

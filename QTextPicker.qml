@@ -37,9 +37,9 @@ PanelWindow {
         })
     }
 
-    function repositionAfterFocusChange() {
+    function repositionAfterFocusChange(ignoreSwitcher) {
         Qt.callLater(function() {
-            if (!root.visible || PanelPlacement.switcherActive(root.service)) return
+            if (!root.visible || (!ignoreSwitcher && PanelPlacement.switcherActive(root.service))) return
             root.positionOppositeFocusedWindow()
             slideIn.stop()
             slideIn.to = root.openTargetX
@@ -63,8 +63,8 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!root.service.appSwitcherHovered) root.repositionAfterFocusChange()
         }
-        function onMoveCardsRightRequested() { root.repositionAfterFocusChange() }
-        function onMoveCardsLeftRequested() { root.repositionAfterFocusChange() }
+        function onMoveCardsRightRequested() { root.repositionAfterFocusChange(true) }
+        function onMoveCardsLeftRequested() { root.repositionAfterFocusChange(true) }
         function onQTextPickerImageVersionChanged() { card.resetZoom() }
     }
 
@@ -90,6 +90,11 @@ PanelWindow {
             })
         }
         if (visible) openFromOppositeSide()
+    }
+
+    Component.onDestruction: {
+        if (service && service.unregisterCardPlacement)
+            service.unregisterCardPlacement("qtextpicker")
     }
 
     function close() { service.qTextPickerOpen = false }

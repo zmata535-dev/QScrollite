@@ -59,14 +59,14 @@ PanelWindow {
 
     function openFromOppositeSide() {
         positionOppositeFocusedWindow(true)
-        cardX = PanelPlacement.leftEntryX(root.screen.x,
-            card.width, 12)
+        cardX = PanelPlacement.entryX(openTargetX, root.width,
+            card.width, root.screen.x, 12)
         slideIn.to = openTargetX
         slideIn.restart()
     }
 
-    function performReposition() {
-        if (!root.visible || PanelPlacement.switcherActive(root.service)) return
+    function performReposition(ignoreSwitcher) {
+        if (!root.visible || (!ignoreSwitcher && PanelPlacement.switcherActive(root.service))) return
         root.positionOppositeFocusedWindow(false)
         if (Math.abs(cardX - root.openTargetX) < 0.5) return
         slideIn.stop()
@@ -74,8 +74,8 @@ PanelWindow {
         slideIn.restart()
     }
 
-    function repositionAfterSwitcher() {
-        Qt.callLater(root.performReposition)
+    function repositionAfterSwitcher(ignoreSwitcher) {
+        Qt.callLater(function() { root.performReposition(ignoreSwitcher === true) })
     }
 
     onOtherSidePanelOpenChanged: repositionAfterSwitcher()
@@ -88,8 +88,8 @@ PanelWindow {
         function onAppSwitcherHoveredChanged() {
             if (!root.service.appSwitcherHovered) root.repositionAfterSwitcher()
         }
-        function onMoveCardsRightRequested() { root.repositionAfterSwitcher() }
-        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher() }
+        function onMoveCardsRightRequested() { root.repositionAfterSwitcher(true) }
+        function onMoveCardsLeftRequested() { root.repositionAfterSwitcher(true) }
     }
 
     NumberAnimation {
@@ -437,5 +437,10 @@ horizontalAlignment: Text.AlignHCenter
                 openFromOppositeSide()
             })
         }
+    }
+
+    Component.onDestruction: {
+        if (service && service.unregisterCardPlacement)
+            service.unregisterCardPlacement("calendar")
     }
 }
